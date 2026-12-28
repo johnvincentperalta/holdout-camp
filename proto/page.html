@@ -1,0 +1,111 @@
+<title>Holdout Camp</title>
+<meta name="claude:search" content="A playable zombie survival colony game prototype. Command autonomous survivors in a low-poly 3D camp: build, farm, research, send expeditions, clear zombie nests and survive sieges. Touch controls, saving, day and night.">
+<style>
+/* Layout: full-screen 3D field; resources top left, clock top right, commands bottom, one side drawer. Single dark look. */
+:root{--ink:#18201a;--panel:rgba(24,32,26,.92);--line:#3c4a3f;--paper:#f1eee4;--mute:#b4bdae;--hazard:#eeb018;--blood:#f0745f;--leaf:#8fd047;color-scheme:dark}
+html,body{height:100%;overflow:hidden}
+body{background:var(--ink);color:var(--paper);font:14px/1.3 'Barlow',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+#stage{position:relative;height:100%;width:100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#fx{pointer-events:none}
+.bar{position:absolute;display:flex;gap:6px;align-items:center}
+#res{top:6px;left:max(8px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:repeat(6,auto);gap:3px}
+#res div{background:var(--panel);border-radius:4px;padding:2px 6px;min-width:44px}
+#res small{display:block;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+#res b,#day{font:700 16px/1.1 'Barlow Condensed','Barlow',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#res .low b{color:var(--blood)}
+#clock{top:6px;right:max(8px,env(safe-area-inset-right,0px));flex-direction:column;align-items:flex-end;gap:3px}
+#clock .status{background:var(--panel);border-radius:4px;padding:3px 9px;display:flex;gap:9px;align-items:baseline;font-size:12px}
+#phase,#siege{color:var(--mute);font-variant-numeric:tabular-nums}
+.danger{color:var(--blood)!important;font-weight:700}
+button,select{font:inherit;color:var(--paper);background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:40px;padding:4px 10px;cursor:pointer;touch-action:manipulation}
+button:active{background:#33413a}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,select:focus-visible{outline:2px solid var(--hazard);outline-offset:1px}
+button[aria-pressed=true]{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700}
+button[aria-pressed=true] span{color:var(--ink)}
+button span{display:block;font-size:12px;color:var(--mute)}
+#cmd{bottom:8px;left:max(8px,env(safe-area-inset-left,0px));gap:4px}
+#cmd button{min-height:44px;font-weight:700;padding:4px 9px}
+#turn{bottom:8px;right:max(8px,env(safe-area-inset-right,0px));gap:4px}
+#turn button{min-width:44px;min-height:44px;font-size:20px}
+#buildPanel{position:absolute;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:58px;display:flex;flex-direction:column;gap:4px}
+#buildTabs,#buildList{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+#buildList button{flex:0 0 auto;text-align:left;min-width:100px}
+#placeBar{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
+#placeBar button{min-height:46px;min-width:76px;font-weight:700}
+#bPlace{background:var(--leaf);color:var(--ink);border-color:var(--leaf)}
+.drawer{position:absolute;top:8px;right:max(8px,env(safe-area-inset-right,0px));bottom:58px;width:min(300px,70%);overflow-y:auto;background:var(--panel);border-radius:6px;padding:10px 12px;z-index:2}
+#info{bottom:auto;max-height:calc(100% - 158px)}
+.drawer h2{margin:0 0 4px;font:700 20px 'Barlow Condensed','Barlow',system-ui,sans-serif}
+.drawer p{margin:6px 0;color:var(--mute)}
+#info button,#info select,#research button,#trips>button,#menuPanel button{display:block;width:100%;margin-top:5px;text-align:left}
+#research button.have{opacity:.8;border-color:var(--leaf)}
+button.danger{color:var(--blood)}
+.jobrow{display:grid;grid-template-columns:1fr 40px 28px 40px;gap:4px;align-items:center;margin-bottom:3px;text-align:center}
+.jobrow span{text-align:left}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px}
+.person{display:grid;grid-template-columns:1fr auto;gap:3px 6px;padding:6px 0;border-top:1px solid var(--line)}
+.person button{text-align:left;border:0;background:none;padding:0}
+.person small{grid-column:1/-1;color:var(--mute);font-variant-numeric:tabular-nums}
+#toasts{position:absolute;top:84px;left:max(8px,env(safe-area-inset-left,0px));max-width:min(270px,45%);display:flex;flex-direction:column;gap:4px;pointer-events:none;font-size:12px}
+.toast{background:var(--panel);border-radius:4px;padding:4px 9px}
+.toast.bad{color:var(--blood)}.toast.good{color:var(--leaf)}.toast.warn{color:var(--hazard)}
+.screen{position:absolute;inset:0;background:rgba(14,19,15,.8);display:flex;overflow-y:auto;padding:12px;z-index:5}
+.card{margin:auto;max-width:480px;border-top:8px solid;border-image:repeating-linear-gradient(135deg,var(--hazard) 0 12px,var(--ink) 12px 24px) 8;background:var(--ink);padding:12px 20px 14px}
+.card h1{margin:0 0 6px;font:700 30px/1 'Barlow Condensed','Barlow',system-ui,sans-serif;text-transform:uppercase;letter-spacing:.03em}
+.card p,.card ul{margin:0 0 8px}.card ul{padding-left:18px}
+.card button{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700;min-width:130px;margin-right:6px}
+#portrait{display:none}
+@media (orientation:portrait) and (max-width:600px){body:not(.anyway) #portrait{display:flex;z-index:9;background:var(--ink)}}
+@media (max-width:760px){#res{grid-template-columns:repeat(6,auto)}#res div{min-width:38px;padding:2px 4px}#clock .status{flex-direction:column;gap:0;align-items:flex-end}#turn button{min-width:40px}#cmd button{padding:4px 6px;font-size:13px}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;700&family=Barlow+Condensed:wght@700&display=swap">
+<div id="stage">
+  <canvas id="gl" aria-label="Camp view. Drag to move, pinch to zoom, twist to rotate."></canvas>
+  <canvas id="fx"></canvas>
+  <div class="bar" id="res">
+    <div><small>Wood</small><b id="r_wood">0</b></div>
+    <div><small>Stone</small><b id="r_stone">0</b></div>
+    <div><small>Metal</small><b id="r_metal">0</b></div>
+    <div><small>Parts</small><b id="r_parts">0</b></div>
+    <div><small>Fuel</small><b id="r_fuel">0</b></div>
+    <div><small>Power</small><b id="r_power">0</b></div>
+    <div><small>Food</small><b id="r_food">0</b></div>
+    <div><small>Meals</small><b id="r_meals">0</b></div>
+    <div><small>Water</small><b id="r_water">0</b></div>
+    <div><small>Meds</small><b id="r_meds">0</b></div>
+    <div><small>People</small><b id="r_pop">0</b></div>
+  </div>
+  <div class="bar" id="clock">
+    <div class="status"><span id="day">Day 1</span><span id="phase"></span><span id="siege"></span></div>
+    <div class="bar" style="position:static;gap:3px">
+      <button data-speed="0" aria-pressed="false">Pause</button><button data-speed="1" aria-pressed="true">1×</button><button data-speed="3" aria-pressed="false">3×</button>
+    </div>
+  </div>
+  <div id="toasts" role="status"></div>
+  <div class="drawer" id="peoplePanel" hidden><h2>Survivors</h2><div id="peopleJobs"></div><div id="people"></div></div>
+  <div class="drawer" id="researchPanel" hidden><h2>Research</h2><div id="research"></div></div>
+  <div class="drawer" id="tripPanel" hidden><h2>Expeditions</h2><div id="trips"></div></div>
+  <div class="drawer" id="statsPanel" hidden><h2>Settlement</h2><div id="stats"></div></div>
+  <div class="drawer" id="menuPanel" hidden><h2>Menu</h2><p>The camp saves itself in this browser every 10 seconds.</p><button id="bSave">Save now</button><button id="bNew">Start a new camp</button></div>
+  <div class="drawer" id="info" hidden></div>
+  <div id="buildPanel" hidden><div id="buildList"></div><div id="buildTabs"></div></div>
+  <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bMenu">Menu</button></div>
+  <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
+  <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bDone">Done</button></div>
+  <div class="screen" id="intro"><div class="card">
+    <h1>Holdout Camp</h1>
+    <p>You command the camp. Your survivors work on their own.</p>
+    <ul>
+      <li>Wall in, leave a gate, and man a watchtower before night.</li>
+      <li>Build a well, a cook pot and a research desk to grow.</li>
+      <li>Every fifth night is a siege. Clear the three nests to win.</li>
+      <li>Drag to move, pinch to zoom, twist to rotate.</li>
+    </ul>
+    <button id="bContinue" hidden>Continue</button><button id="bStart">Start day 1</button>
+  </div></div>
+  <div class="screen" id="over" hidden><div class="card"><h1>The camp has fallen</h1><p id="overText"></p><button id="bAgain">Start a new camp</button></div></div>
+  <div class="screen" id="nogl" hidden><div class="card"><h1>3D is unavailable</h1><p>This browser could not start WebGL. Open the page in Chrome or Safari on your phone or computer.</p></div></div>
+  <div class="screen" id="portrait"><div class="card"><h1>Turn your phone sideways</h1><p>The camp is designed for landscape.</p><button id="bAnyway">Play anyway</button></div></div>
+</div>

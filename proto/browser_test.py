@@ -1,0 +1,86 @@
+"""Plays the built page in headless Chromium at phone-landscape size with touch."""
+import os, tempfile
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(tempfile.gettempdir(), 'holdout_test.html')
+open(PAGE,'w').write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}[hidden]{display:none!important}</style>'+open(HERE+'/holdout.html').read())
+
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    pg = b.new_page(viewport={'width':844,'height':390}, device_scale_factor=2, has_touch=True, is_mobile=True)
+    errors = []
+    pg.on('pageerror', lambda e: errors.append(str(e)))
+    pg.on('console', lambda m: m.type == 'error' and 'ERR_TUNNEL' not in m.text and errors.append(m.text))
+    pg.goto('file://'+PAGE); pg.wait_for_timeout(800)
+    pg.screenshot(path=HERE+'/shot_intro.png')
+    pg.tap('#bStart'); pg.wait_for_timeout(500)
+    ev = pg.evaluate
+    count = lambda: ev('game.buildings.length')
+    shot = lambda n: (pg.wait_for_timeout(500), pg.screenshot(path=HERE+f'/shot_{n}.png'))
+
+    before = count()
+    pg.tap('#bBuild'); pg.tap('[data-cat=Defence]'); shot('build'); pg.tap('[data-build=tower]'); pg.tap('#bRotate'); pg.tap('#bPlace')
+    assert count() == before+1, 'tower not placed by touch'
+    pg.tap('#bBuild'); pg.tap('[data-cat=Power]')
+    assert pg.is_disabled('[data-build=generator]'), 'generator should be locked'
+    pg.tap('#bBuild')
+    pg.tap('#bPeople'); pg.wait_for_timeout(300)
+    soldiers = lambda: ev("game.units.filter(u=>u.job==='soldier').length")
+    pg.tap('[data-job=soldier][data-shift="1"]'); assert soldiers() == 1, 'job +'
+    # a slow press while the numbers keep changing must still count
+    n0 = soldiers(); bb = pg.locator('[data-job=soldier][data-shift="-1"]').bounding_box()
+    pg.mouse.move(bb['x']+bb['width']/2, bb['y']+bb['height']/2); pg.mouse.down(); ev('game.units.forEach(u=>u.hunger-=3)'); pg.wait_for_timeout(700); pg.mouse.up()
+    assert soldiers() == n0-1, 'slow tap lost'; pg.tap('[data-job=soldier][data-shift="1"]')
+    pg.select_option('#people select >> nth=2', 'engineer'); assert ev('game.units[2].job') == 'engineer'
+    shot('people'); pg.tap('#bPeople')
+    pg.tap('#bResearch'); pg.tap('[data-tech=territory2]'); assert ev('game.research.id') == 'territory2'; shot('research'); pg.tap('#bResearch')
+    pg.tap('#bTrips'); pg.tap('[data-squad="-1"]'); shot('trips'); pg.tap('[data-trip=town]'); assert ev('!!game.expedition'), 'expedition'
+    pg.tap('#bTrips')
+
+    # a built-up camp to look at
+    ev('''(()=>{const g=game; for(const t in Sim.TECH) g.tech[t]=true; g.research=null;
+      Object.assign(g.res,{wood:150,stone:150,metal:150,parts:40,fuel:40,water:60,food:100});
+      const put=(t,i,j)=>{for(let r=0;r<8;r++)for(let y=j-r;y<=j+r;y++)for(let x=i-r;x<=i+r;x++){const b=g.add&&g.canPlace(t,x,y,0)&&g.add(t,x,y,0,true);if(b)return b}};
+      put('well',23,19);put('kitchen',23,21);put('workshop',16,20);put('lab',16,22);put('medbay',23,24);put('generator',16,19).tank=12;
+      put('turret',22,14);put('lamp',17,14);put('solar',13,19);put('greenhouse',13,22);put('cabin3',24,16);put('warehouse',12,12);put('tower2',18,25);
+      for(let i=11;i<29;i++){if(i!==19&&i!==20)put('wall',i,28);put('stonewall',i,11)} put('gate',19,28);
+      })()''')
+    ev('app.step(20)'); ev('app.view.cam.zoom=19'); shot('camp')
+    pg.tap('#bStats'); shot('stats'); pg.tap('#bStats')
+
+    # move a building by touch
+    ev("window.__t=game.buildings.find(b=>b.type==='tent')")
+    pg.tap('[data-speed="0"]'); ev('window.__u=game.units.map(u=>[u,u.x]); __u.forEach(([u])=>u.x+=200)')
+    q = ev('app.view.project(__t.x,0,__t.z)'); pg.touchscreen.tap(q['x'], q['y']); pg.wait_for_timeout(300)
+    ev('__u.forEach(([u,x])=>u.x=x)'); pg.tap('[data-speed="1"]')
+    assert 'Tent' in pg.inner_text('#info'), pg.inner_text('#info')
+    pg.tap('#info [data-act=move]'); spot = ev('__t.i + "," + __t.j')
+    ev('(()=>{for(let j=12;j<28;j++)for(let i=12;i<28;i++)if((i!==__t.i||j!==__t.j)&&game.canPlace("tent",i,j,0,__t)){app.tool.i=i;app.tool.j=j;return}})()'); pg.tap('#bPlace')
+    assert ev('__t.i + "," + __t.j') != spot, 'not moved'
+
+    # order an attack on a nest by tapping it
+    ev("(()=>{const n=game.nodes.find(n=>n.type==='nest'); app.view.cam.x=n.x; app.view.cam.z=n.z; app.view.cam.zoom=10; window.__n=n})()")
+    pg.wait_for_timeout(300); q = ev('app.view.project(__n.x,0,__n.z)'); pg.touchscreen.tap(q['x'], q['y']); pg.wait_for_timeout(300)
+    pg.tap('#info [data-act=attack]'); assert ev('game.order === __n'); shot('nest')
+    for name in ('house','factory','bunker'):
+        ev(f"(()=>{{const n=game.nodes.find(n=>n.ruin==='{name}'); app.view.cam.x=n.x; app.view.cam.z=n.z; app.view.cam.zoom=9}})()"); shot('ruin_'+name)
+
+    # siege night
+    ev('game.zombies=[]; game.day=5; game.time=180*4.63; app.view.cam.x=0; app.view.cam.z=1; app.view.cam.zoom=17; app.step(16)'); shot('siege')
+
+    # save, reload, continue
+    assert ev('app.save()'), 'save failed'
+    day, n = ev('game.day'), count()
+    pg.reload(); pg.wait_for_timeout(900)
+    assert pg.is_visible('#bContinue'); shot('continue'); pg.tap('#bContinue'); pg.wait_for_timeout(300)
+    assert ev('game.day') == day and abs(count()-n) <= 3, 'restore'
+
+    ev('game.units.forEach(u=>u.hp=0); game.expedition=null'); pg.wait_for_timeout(700)
+    assert pg.is_visible('#over'); pg.tap('#bAgain'); pg.wait_for_timeout(300); assert ev('game.units.length') == 6
+    t = ev("new Promise(r=>{let n=0,s=performance.now();(function f(){if(++n<20)requestAnimationFrame(f);else r((performance.now()-s)/n)})()})")
+    print('frame ms (software GPU):', round(t,1))
+    pg.set_viewport_size({'width':667,'height':375}); shot('small')
+    pg.tap('#bMenu'); pg.tap('#bNew'); pg.tap('#bNew')
+    print('errors:', errors); assert not errors
+    b.close()
+print('BROWSER PASS')

@@ -1,0 +1,476 @@
+/* Drawing the colony, touch controls, panels and saving. */
+(function () {
+'use strict';
+const { Game, DEFS, TECH, JOBS, RES, EXPEDITIONS, FEMALE, ZOMBIES, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf } = window.Sim;
+const $ = id => document.getElementById(id);
+const canvas = $('gl'), overlay = $('fx'), ctx = overlay.getContext('2d');
+let view;
+try { view = new window.View(canvas, window.MODELS); }
+catch (e) { $('nogl').hidden = false; return; }
+
+let G, speed = 1, tool = null, sel = null, clock = 0, cat = 'Shelter', squad = 3, started = false;
+const SAVE = 'holdout-camp-save';
+const ROT = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+const cap1 = t => t[0].toUpperCase() + t.slice(1);
+
+/* ---------- decoration outside the map ---------- */
+const decor = [];
+(function () {
+  let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const trees = ['SM_Tree_Pine_A', 'SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_A', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_A'];
+  while (decor.length < 220) { const x = (r() - .5) * 124, z = (r() - .5) * 124; if (Math.max(Math.abs(x), Math.abs(z)) < N + 1.5) continue; decor.push([trees[Math.floor(r() * trees.length)], x, z, r() * 6.3]); }
+  const small = ['SM_Grass_C', 'SM_Grass_B', 'SM_Flowers_White_A', 'SM_Flowers_Yellow_A', 'SM_Fern_B', 'SM_Rock_Small_A'];
+  for (let i = 0; i < 170; i++) decor.push([small[i % small.length], (r() - .5) * 78, (r() - .5) * 78, r() * 6.3]);
+})();
+
+/* ---------- buildings and nature ---------- */
+const MODEL = { tent: 'SM_Shelter_Tent_A', cabin: 'SM_Cabin_L1', cabin2: 'SM_Cabin_L2', cabin3: 'SM_Cabin_L3', warehouse: 'SM_Warehouse_A', spikes: 'SM_Spikes_Barricade_B', campfire: 'SM_Campfire_Lit_A',
+  tower: 'SM_Watchtower_Wood_L1', tower2: 'SM_Watchtower_Wood_L2', tower3: 'SM_Watchtower_Metal_L3', turret: 'SM_Turret_A', greenhouse: 'SM_Greenhouse_A', well: 'SM_Well_A', kitchen: 'SM_CookPot_A',
+  workshop: 'SM_Workbench_A', lab: 'SM_ResearchDesk_A', medbay: 'SM_Shelter_Tent_Medical_A', generator: 'SM_Generator_A', solar: 'SM_SolarPanel_A', lamp: 'SM_Floodlight_A' };
+const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1 };
+const WALLS = { wall: 'SM_Wall_Wood_Palisade_A', stonewall: 'SM_Wall_Concrete_A', metalwall: 'SM_Wall_Metal_Corrugated_A' };
+const RUINS = { house: 'SM_Ruin_House_A', factory: 'SM_Ruin_Factory_A', bunker: 'SM_Ruin_Bunker_A' };
+function wallAt(i, j) { const e = i >= 0 && j >= 0 && i < N && j < N && G.grid[j * N + i]; return !!e && e.kind === 'building' && DEFS[e.type].wall; }
+function wallPieces(type, i, j, rot) {
+  const n = wallAt(i, j - 1), s = wallAt(i, j + 1), w = wallAt(i - 1, j), e = wallAt(i + 1, j);
+  const alongX = w || e, alongZ = n || s;
+  if (type === 'wall' && alongX && alongZ && !(w && e) && !(n && s)) return [['SM_Corner_Wood_Palisade_A', w && s ? 0 : s && e ? 1 : e && n ? 2 : 3]];
+  const name = WALLS[type];
+  if (alongX && alongZ) return [[name, 0], [name, 1]];
+  return [[name, alongX ? 0 : alongZ ? 1 : rot % 2]];
+}
+function drawBuilding(type, b, o) {
+  const x = b.x, z = b.z, yaw = ROT[b.rot];
+  if (WALLS[type]) { for (const [m, r] of wallPieces(type, b.i, b.j, b.rot)) view.draw(m, x, 0, z, ROT[r], o); }
+  else if (type === 'gate') {
+    view.draw('gate_frame', x, 0, z, yaw, o);
+    const near = !o.alpha && b.done && G.units.some(u => Math.hypot(u.x - x, u.z - z) < 3) && !G.zombies.some(q => Math.hypot(q.x - x, q.z - z) < 7);
+    b.open = (b.open || 0) + ((near ? 1 : 0) - (b.open || 0)) * .15;
+    for (const [leaf, side] of [['gate_L', -1], ['gate_R', 1]]) {
+      const px = side * 1.808, c = Math.cos(yaw), s = Math.sin(yaw);
+      view.draw(leaf, x + c * px, .04, z - s * px, yaw + side * (b.open || 0) * 1.5, o);
+    }
+  } else if (type === 'farm') view.draw('SM_FarmPlot_Stage' + b.stage + '_' + ['Empty', 'Sprout', 'Growing', 'Ripe'][b.stage], x, 0, z, yaw, o);
+  else if (type === 'stores') { view.draw('SM_Crate_A', x - .35, 0, z - .2, .2, o); view.draw('SM_Crate_B', x + .5, 0, z + .3, -.3, o); view.draw('SM_Barrel_Wood_A', x + .45, 0, z - .5, 0, o); }
+  else view.draw(MODEL[type], x, 0, z, type === 'turret' && b.yaw !== undefined ? b.yaw : yaw, SCALE[type] ? Object.assign({ scale: SCALE[type] }, o) : o);
+}
+function drawNode(n) {
+  if (n.type === 'tree') view.draw(n.amount > 0 ? ['SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_B'][n.variant] : 'SM_Stump_A', n.x, 0, n.z, n.yaw, n.amount > 0 ? { scale: .9 } : {});
+  else if (n.type === 'rock') view.draw(n.amount > 0 ? (n.variant % 2 ? 'SM_Rock_Cluster_A' : 'SM_Rock_Medium_B') : 'SM_Rock_GravelPile_A', n.x, 0, n.z, n.yaw, { scale: .85 });
+  else if (n.type === 'berry') view.draw(n.amount > 0 ? 'SM_Bush_BerryRed_A' : 'SM_Bush_B', n.x, 0, n.z, n.yaw);
+  else if (n.type === 'scrap') view.draw(n.amount > 0 ? 'SM_CarWreck_A' : 'SM_Tyre_A', n.x, 0, n.z, n.yaw, { scale: .9 });
+  else if (n.type === 'ruin') view.draw(RUINS[n.ruin], n.x, 0, n.z, 0);
+  else if (n.type === 'nest') view.draw('SM_ZombieNest_A', n.x, 0, n.z, n.yaw, { scale: 1.3 + Math.sin(clock * 2 + n.id) * .04 });
+  else view.draw('water', n.x, 0, n.z, 0);
+}
+
+/* ---------- characters ---------- */
+const HIPS = window.CHARS.hips;
+function charKind(e) {
+  if (e.kind === 'zombie') return 'Z_' + cap1(e.type);
+  const base = 'S_' + cap1(e.job);
+  return FEMALE.has(e.name.split(' ')[0]) && HIPS[base + '_F'] ? base + '_F' : base;
+}
+function clipFor(u) {
+  const t = u.task && u.task.type;
+  let clip = 'Idle', tool = u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter' ? 'Rifle' : null;
+  if (u.anim === 'sleep') return ['Rest', null];
+  if (u.anim === 'aim') return ['Aim', 'Rifle'];
+  if (u.anim === 'walk') clip = u.carry ? 'Carry' : t === 'flee' || t === 'fight' || t === 'assault' ? 'Run' : 'Walk';
+  if (u.anim === 'work') {
+    tool = null; clip = 'Work';
+    if (u.fighting) clip = 'Fight';
+    else if (t === 'gather') { clip = 'Gather'; tool = u.task.res === 'wood' && u.task.target.type === 'tree' ? 'Axe' : u.task.res === 'food' ? null : 'Hammer'; if (u.task.res === 'food') clip = 'Harvest'; }
+    else if (t === 'build' || t === 'repair' || t === 'service') { clip = 'Build'; tool = 'Hammer'; }
+    else if (t === 'farm') { clip = u.task.target.stage === 3 ? 'Harvest' : 'Farm'; tool = clip === 'Farm' ? 'Hoe' : null; }
+    else if (t === 'eat' || t === 'sip') clip = 'Eat';
+  }
+  return [clip, tool];
+}
+const seen = new Map();
+let corpses = [];
+function person(e) {
+  let st = seen.get(e);
+  if (!st) seen.set(e, st = { clip: '', t0: clock, hp: e.hp, hit: 0 });
+  if (st.hp - e.hp > 6) st.hit = clock + .45;
+  st.hp = e.hp; st.kind = charKind(e);
+  let clip, tool = null;
+  if (e.kind === 'zombie') clip = e.anim === 'idle' ? 'Idle' : e.crawl ? 'Crawl' : e.anim === 'attack' ? 'Attack' : e.type === 'runner' ? 'Chase' : e.type === 'infected' ? 'Run' : e.nest ? 'Wander' : 'Walk';
+  else [clip, tool] = clipFor(e);
+  if (st.hit > clock && (clip === 'Idle' || clip === 'Aim' || clip === 'Walk')) clip = 'Hit';
+  if (clip !== st.clip) { st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
+  const y = e.tower ? (e.tower.type === 'tower' ? 3 : e.tower.type === 'tower2' ? 4 : 4.6) : 0;
+  drawChar(st.kind, e.x, y, e.z, e.yaw, clip, clock - st.t0, tool, e.carry && clip === 'Carry' ? e.carry.res : null);
+}
+function drawChar(kind, x, y, z, yaw, clip, time, tool, load) {
+  const bones = window.Anim.pose(kind, clip, time);
+  view.draw(kind, x, y, z, yaw, { bones });
+  if (tool) view.draw('tool_' + tool, x, y, z, yaw, { bones });
+  if (load) view.draw(load === 'wood' ? 'load_wood' : load === 'stone' || load === 'metal' ? 'load_stone' : 'load_food', x, y, z, yaw);
+}
+function fallen() {
+  for (const [e, st] of seen) {
+    if ((e.kind === 'zombie' ? G.zombies : G.units).includes(e)) continue;
+    if (e.hp <= 0 && st.kind) corpses.push({ kind: st.kind, x: e.x, z: e.z, yaw: e.yaw, t0: clock });
+    seen.delete(e);
+  }
+  corpses = corpses.filter(c => clock - c.t0 < 5);
+  for (const c of corpses) drawChar(c.kind, c.x, 0, c.z, c.yaw, 'Die', clock - c.t0);
+}
+
+/* ---------- frame ---------- */
+function nightAmount() {
+  const t = (G.time % DAY) / DAY, k = (a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return t < .06 ? 1 - k(0, .06) : k(NIGHT_AT - .06, NIGHT_AT + .03);
+}
+function claimEdge() {
+  const r = G.claim() * CELL;
+  for (let p = -r + 1; p < r; p += 2) for (const [x, z] of [[p, -r], [p, r], [-r, p], [r, p]]) view.draw('pad', x, .06, z, 0, { scale: .45, tint: [.95, .72, .1, 1] });
+}
+function render() {
+  const nt = G.night ? Math.max(nightAmount(), .15) : nightAmount();
+  view.begin(nt);
+  view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [.47, .68, .22, 1] });
+  view.draw('pad', 0, -.01, 0, 0, { scale: N * CELL, tint: nt > .5 ? [.29, .44, .32, 1] : [.52, .74, .25, 1] });
+  view.blend(true);
+  const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .28 });
+  for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
+  for (const u of G.units) if (!u.tower) shadow(u.x, u.z, .42);
+  for (const z of G.zombies) shadow(z.x, z.z, z.type === 'heavy' ? .62 : .42);
+  for (const d of G.deer) shadow(d.x, d.z, .6);
+  if (sel && !sel.gone) view.draw('disc', sel.x, .04, sel.z, 0, { scale: sel.kind === 'unit' ? .8 : Math.max(sel.w, sel.d) * 1.3, alpha: .6, tint: [.95, .72, .1, 1] });
+  if (G.order && !G.order.gone) view.draw('disc', G.order.x, .05, G.order.z, 0, { scale: 4 + Math.sin(clock * 5) * .4, alpha: .5, tint: [1, .25, .15, 1] });
+  view.blend(false);
+
+  for (const [m, x, z, yaw] of decor) view.draw(m, x, 0, z, yaw);
+  for (const n of G.nodes) drawNode(n);
+  for (const b of G.buildings) {
+    if (b.done) drawBuilding(b.type, b, { tint: b.hp < DEFS[b.type].hp * .5 || b.broken ? [.35, .1, .05, .35] : undefined, glow: b.type === 'campfire' || b.type === 'lamp' && G.power.on });
+    else view.draw('pad', b.x, .03, b.z, 0, { scale: 1, tint: [.55, .4, .22, 1] });
+  }
+  for (const d of G.deer) view.draw('SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * .1 : 0, d.z, d.yaw);
+  for (const u of G.units) person(u);
+  for (const z of G.zombies) person(z);
+  fallen();
+  for (const s of G.shots) for (let k = .15; k < 1; k += .2) view.draw(s.kind || 'bolt', s.a.x + (s.b.x - s.a.x) * k, s.a.y + (s.b.y - s.a.y) * k, s.a.z + (s.b.z - s.a.z) * k, 0, { glow: true });
+
+  view.blend(true);
+  for (const b of G.buildings) {
+    if (b.done) continue;
+    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .45, tint: [.95, .72, .1, 1] }); }
+    drawBuilding(b.type, b, { alpha: .18 + .6 * b.progress / DEFS[b.type].work });
+  }
+  if (tool) {
+    const def = DEFS[tool.type], w = tool.rot % 2 ? def.d : def.w, d = tool.rot % 2 ? def.w : def.d, c = center(tool.i, tool.j, w, d);
+    const ok = G.canPlace(tool.type, tool.i, tool.j, tool.rot, tool.moving);
+    const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
+    for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const p = center(tool.i + i, tool.j + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
+    drawBuilding(tool.type, { ...c, i: tool.i, j: tool.j, rot: tool.rot, stage: 0 }, { alpha: .65, tint });
+  }
+  view.blend(false);
+  if (tool) claimEdge();
+  labels();
+}
+function labels() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
+  if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) { overlay.width = w * dpr; overlay.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const bar = (x, y, z, f, color) => { const p = view.project(x, y, z); ctx.fillStyle = 'rgba(15,20,16,.75)'; ctx.fillRect(p.x - 16, p.y, 32, 5); ctx.fillStyle = color; ctx.fillRect(p.x - 15, p.y + 1, 30 * Math.max(0, Math.min(1, f)), 3); };
+  for (const b of G.buildings) {
+    const def = DEFS[b.type];
+    if (G.isSite(b)) { const p = G.plan(b), need = Object.values(p.cost).reduce((a, c) => a + c, 0), have = Object.values(b.delivered).reduce((a, c) => a + c, 0); if (have > 0) bar(b.x, 1.6, b.z, (have / need + b.progress / p.work) / 2, '#eeb018'); }
+    else if (b.hp < def.hp - 1) bar(b.x, 2.8, b.z, b.hp / def.hp, '#e0533d');
+  }
+  for (const u of G.units) if (u.hp < 99 || sel === u) bar(u.x, u.tower ? 6.6 : 2.2, u.z, u.hp / 100, '#7cc536');
+  for (const z of G.zombies) if (z.hp < ZOMBIES[z.type].hp) bar(z.x, z.type === 'heavy' ? 2.8 : 2.1, z.z, z.hp / ZOMBIES[z.type].hp, '#e0533d');
+  for (const n of G.nodes) if (n.type === 'nest' && n.hp < n.maxHp) bar(n.x, 3.2, n.z, n.hp / n.maxHp, '#e0533d');
+  ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center';
+  for (const u of G.units) if (sel === u || u.anim === 'sleep') { const p = view.project(u.x, u.tower ? 7 : 2.5, u.z); ctx.fillStyle = '#f1eee4'; ctx.fillText(sel === u ? u.name : 'z', p.x, p.y - 3); }
+  // arrows toward attackers that are off screen (nest wanderers are not an attack)
+  const arrows = new Set();
+  for (const z of G.zombies) {
+    if (z.nest) continue;
+    const p = view.project(z.x, 1, z.z); if (p.x > 0 && p.x < w && p.y > 0 && p.y < h) continue;
+    const a = Math.atan2(p.y - h / 2, p.x - w / 2), key = Math.round(a * 4);
+    if (arrows.has(key)) continue; arrows.add(key);
+    const k = Math.min((w / 2 - 22) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - 70) / Math.abs(Math.sin(a) || 1e-6));
+    ctx.save(); ctx.translate(w / 2 + Math.cos(a) * k, h / 2 + Math.sin(a) * k); ctx.rotate(a); ctx.fillStyle = '#f0745f'; ctx.strokeStyle = '#18201a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+}
+
+/* ---------- panels ---------- */
+const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'menuPanel', 'info'];
+const costText = c => Object.entries(c).map(([r, n]) => n + ' ' + r).join(', ');
+function setTool(type, moving) {
+  if (!type) { tool = null; $('placeBar').hidden = true; return; }
+  const c = view.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), [ci, cj] = cellOf(c.x, c.z);
+  tool = { type, rot: moving ? moving.rot : 0, i: moving ? moving.i : ci, j: moving ? moving.j : cj, step: [1, 0], moving };
+  // nearest free spot to the middle of the screen
+  if (!moving && !G.canPlace(type, tool.i, tool.j, 0)) {
+    search: for (let r = 1; r < 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === r && G.canPlace(type, ci + dx, cj + dy, 0)) { tool.i = ci + dx; tool.j = cj + dy; break search; }
+  }
+  clamp(); sel = null; show(null); $('placeBar').hidden = false;
+  $('bPlace').textContent = moving ? 'Move here' : 'Place';
+}
+const footprint = () => { const def = DEFS[tool.type]; return tool.rot % 2 ? [def.d, def.w] : [def.w, def.d]; };
+function clamp() { const [w, d] = footprint(); tool.i = Math.max(0, Math.min(N - w, tool.i)); tool.j = Math.max(0, Math.min(N - d, tool.j)); }
+function moveGhost(x, z) { const [w, d] = footprint(); tool.i = Math.round((x + N) / CELL - w / 2); tool.j = Math.round((z + N) / CELL - d / 2); clamp(); }
+function confirmPlace() {
+  const why = G.placeError(tool.type, tool.i, tool.j, tool.rot, tool.moving);
+  if (why) return toast(why, 'warn');
+  if (tool.moving) { G.move(tool.moving, tool.i, tool.j, tool.rot); return setTool(null); }
+  if (!G.place(tool.type, tool.i, tool.j, tool.rot)) return;
+  if (DEFS[tool.type].wall && tool.type !== 'gate') {
+    if (tool.last) { const di = Math.sign(tool.i - tool.last[0]), dj = Math.sign(tool.j - tool.last[1]); if (Math.abs(di) + Math.abs(dj) === 1) tool.step = [di, dj]; }
+    else tool.step = tool.rot % 2 ? [0, 1] : [1, 0];
+    tool.last = [tool.i, tool.j]; tool.i += tool.step[0]; tool.j += tool.step[1]; clamp();
+  } else if (tool.type !== 'farm' && tool.type !== 'spikes') setTool(null);
+  else { tool.i += 1; clamp(); }
+}
+function show(panel) {
+  for (const id of PANELS) $(id).hidden = id !== panel;
+  if (panel) refresh();
+}
+const jobSelect = u => `<select id="job${u.id}" data-unit="${u.id}" aria-label="Job for ${u.name}">${JOBS.map(j => `<option value="${j}" ${u.job === j ? 'selected' : ''}>${cap1(j)}</option>`).join('')}</select>`;
+const doing = u => !u.task ? 'Waiting for work' : ({ deliver: 'Carrying to stores', gather: 'Gathering ' + u.task.res, haul: 'Hauling ' + u.task.res, build: 'Building', repair: 'Repairing', farm: 'Farming', hunt: 'Hunting', draw: 'Drawing water',
+  craft: 'Making ' + u.task.make, study: 'Researching', service: 'Servicing a generator', treat: 'Treating the hurt', assault: 'Attacking the nest', man: u.tower ? 'On watch' : 'Heading to tower', patrol: 'Patrolling', eat: 'Eating', sip: 'Drinking', sleep: 'Resting', fight: 'Fighting', flee: 'Running to safety' })[u.task.type];
+let held = null; // don't rebuild a list while a finger is on it, or the tap is lost
+document.addEventListener('pointerdown', e => held = e.target, true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(() => held = null, 60), true);
+function setHTML(el, html) {
+  if (el.dataset.h === html || held && el.contains(held) || document.activeElement && document.activeElement.tagName === 'SELECT' && el.contains(document.activeElement)) return;
+  el.dataset.h = html; el.innerHTML = html;
+}
+function buildList() {
+  const cats = ['Shelter', 'Defence', 'Production', 'Power'];
+  setHTML($('buildTabs'), cats.map(c => `<button data-cat="${c}" aria-pressed="${c === cat}">${c}</button>`).join(''));
+  setHTML($('buildList'), Object.keys(DEFS).filter(k => !DEFS[k].hidden && DEFS[k].cat === cat).map(k => {
+    const lock = G.locked(k);
+    return `<button data-build="${k}" ${lock ? 'disabled' : ''}><b>${DEFS[k].name}</b><span>${lock ? 'Research ' + TECH[lock].name : costText(DEFS[k].cost)}</span></button>`;
+  }).join(''));
+}
+function peoplePanel() {
+  const rows = JOBS.map(j => `<div class="jobrow"><span>${cap1(j)}s</span><button data-shift="-1" data-job="${j}" aria-label="One fewer ${j}">−</button><b>${G.units.filter(u => u.job === j).length}</b><button data-shift="1" data-job="${j}" aria-label="One more ${j}">+</button></div>`).join('');
+  const focus = `<label class="row">Gather first <select id="focus">${['auto', 'wood', 'stone', 'metal', 'fuel', 'meds'].map(f => `<option value="${f}" ${G.focus === f ? 'selected' : ''}>${f === 'auto' ? 'Whatever is short' : cap1(f)}</option>`).join('')}</select></label>`;
+  setHTML($('peopleJobs'), rows + focus + `<p>Storage ${G.cap()} of each. A newcomer arrives at dawn if there is a free bed, ${G.units.length * 2} food and ${G.units.length} water.</p>`);
+  setHTML($('people'), G.units.map(u => `<div class="person"><button data-find="${u.id}"><b>${u.name}</b><span>${doing(u)}</span></button>${jobSelect(u)}<small>Health ${Math.round(u.hp)} · Food ${Math.round(u.hunger)} · Water ${Math.round(u.thirst)} · Energy ${Math.round(u.energy)}</small></div>`).join(''));
+}
+function researchPanel() {
+  const cur = G.research;
+  let h = !G.has('lab') ? '<p class="note">Build a research desk (Production) so someone can study.</p>' : cur ? '' : '<p class="note">Pick a topic. An engineer or a spare worker studies it.</p>';
+  h += Object.entries(TECH).map(([id, t]) => {
+    const have = G.tech[id], active = cur && cur.id === id, needs = t.needs && !G.tech[t.needs];
+    const state = have ? 'Done' : active ? `Studying ${Math.floor(cur.pts / t.pts * 100)}%` : needs ? 'Needs ' + TECH[t.needs].name : costText(t.res);
+    return `<button data-tech="${id}" ${have || active || cur || needs ? 'disabled' : ''} class="${have ? 'have' : ''}"><b>${t.name}</b><span>${t.gives}</span><span>${state}</span></button>`;
+  }).join('');
+  setHTML($('research'), h);
+}
+function tripPanel() {
+  const e = G.expedition;
+  let h;
+  if (e) h = `<p><b>${e.team.map(u => u.name).join(', ')}</b><br>at the ${EXPEDITIONS[e.id].name.toLowerCase()}. Back in ${Math.ceil(e.left)}s of game time.</p>`;
+  else {
+    const team = G.team(squad);
+    h = `<div class="jobrow"><span>Squad</span><button data-squad="-1" aria-label="Smaller squad">−</button><b>${squad}</b><button data-squad="1" aria-label="Larger squad">+</button></div><p>${team.length === squad ? team.map(u => u.name + ' (' + u.job + ')').join(', ') : 'Not enough healthy people.'}<br>Soldiers are safest. At least two people stay home.</p>`;
+    h += Object.entries(EXPEDITIONS).map(([id, d]) => `<button data-trip="${id}" ${G.night || team.length < squad || G.units.length - squad < 2 ? 'disabled' : ''}><b>${d.name}</b><span>${Object.keys(d.loot).join(', ')} · ${d.risk > 40 ? 'very dangerous' : d.risk > 20 ? 'dangerous' : 'some risk'} · ${d.time}s</span></button>`).join('');
+    if (G.night) h += '<p class="note">Squads only leave by day.</p>';
+  }
+  setHTML($('trips'), h);
+}
+function statsPanel() {
+  const hist = G.history, max = Math.max(4, ...hist.map(p => p.pop));
+  const bars = hist.slice(-20).map((p, i) => { const bh = p.pop / max * 46; return `<rect x="${i * 11}" y="${50 - bh}" width="8" height="${bh}" fill="#8fd047"><title>Day ${p.day}: ${p.pop}</title></rect>`; }).join('');
+  const nests = G.nodes.filter(n => n.type === 'nest').length;
+  setHTML($('stats'), `<p class="note">People at each dawn (peak ${max})</p><svg viewBox="0 0 220 50" width="100%" role="img" aria-label="Population by day">${bars}</svg>
+    <p>Day ${G.day}<br>Zombies stopped ${G.kills}<br>Buildings finished ${G.built}<br>People lost ${G.lost}<br>Nests left ${nests} of 3<br>Power ${G.power.supply} made, ${G.power.demand} needed</p>
+    <p class="note">${nests ? 'Goal: clear every nest.' : 'Goal reached. Keep growing the camp.'}</p>`);
+}
+function infoPanel() {
+  if (!sel || sel.gone || sel.away) { sel = null; $('info').hidden = true; return; }
+  let h;
+  if (sel.kind === 'unit') h = `<h2>${sel.name}</h2><p>${doing(sel)}${sel.carry ? ', holding ' + sel.carry.n + ' ' + sel.carry.res : ''}</p><p>Health ${Math.round(sel.hp)} · Food ${Math.round(sel.hunger)} · Water ${Math.round(sel.thirst)} · Energy ${Math.round(sel.energy)}</p>${jobSelect(sel)}`;
+  else if (sel.type === 'nest') h = `<h2>Zombie nest</h2><p>Condition ${Math.ceil(sel.hp)}/${sel.maxHp}<br>Each nest makes the night waves bigger.</p><button data-act="attack" aria-pressed="${G.order === sel}">${G.order === sel ? 'Call off the attack' : 'Send soldiers'}</button><p class="note">Soldiers ready: ${G.units.filter(u => u.job === 'soldier').length}. Change jobs under People. They attack by day.</p>`;
+  else if (sel.type === 'ruin') h = `<h2>${({ house: 'Abandoned house', factory: 'Old factory', bunker: 'Military bunker' })[sel.ruin]}</h2><p>Left to scavenge:<br>${Object.entries(sel.loot).filter(([, n]) => n > 0).map(([r, n]) => n + ' ' + r).join(', ') || 'Nothing'}</p>${G.guarded(sel) ? '<p class="note">A nest is too close. Clear it first.</p>' : ''}`;
+  else {
+    const def = DEFS[sel.type], site = G.isSite(sel), plan = G.plan(sel);
+    h = `<h2>${def.name}</h2>`;
+    if (site) h += `<p>${sel.upgrading ? 'Upgrading to ' + plan.name : 'Under construction'}<br>` + Object.entries(plan.cost).map(([r, n]) => `${cap1(r)} ${sel.delivered[r] || 0}/${n}`).join(' · ') + `</p>`;
+    else {
+      h += `<p>Condition ${Math.ceil(sel.hp)}/${def.hp}`;
+      if (def.beds) h += '<br>Beds ' + def.beds;
+      if (def.range) h += `<br>Range ${def.range} m${def.auto ? '' : ', needs a guard'}`;
+      if (def.farm) h += '<br>' + ['Waiting for a farmer', 'Sprouting', 'Growing', 'Ripe'][sel.stage] + (G.res.water ? '' : '. Dry, growing slowly');
+      if (def.use) h += G.power.on ? '<br>Powered' : '<br>No power';
+      if (def.supply) h += `<br>${sel.broken ? 'Broken. Needs an engineer' : 'Fuel ' + Math.ceil(sel.tank) + '/12'}`;
+      h += '</p>';
+    }
+    if (site) h += `<button data-act="priority" aria-pressed="${sel.priority}">${sel.priority ? 'Priority: high' : 'Priority: normal'}</button>`;
+    if (!site && def.next) { const lock = G.locked(def.next); h += `<button data-act="upgrade" ${lock ? 'disabled' : ''}>Upgrade to ${DEFS[def.next].name}<span>${lock ? 'Research ' + TECH[lock].name : costText(DEFS[def.next].cost)}</span></button>`; }
+    if (sel.upgrading) h += `<button data-act="cancel">Cancel upgrade</button>`;
+    if (!def.fixed) h += `<button data-act="move">Move or rotate</button><button class="danger" data-act="demolish">${sel.armed ? 'Tap again to remove' : site && !sel.upgrading ? 'Cancel building' : 'Demolish'}</button>`;
+  }
+  setHTML($('info'), h);
+}
+function refresh() {
+  const under = Math.round($('clock').getBoundingClientRect().bottom - $('stage').getBoundingClientRect().top) + 6; // keep Pause reachable
+  for (const id of PANELS) if (id !== 'buildPanel') $(id).style.top = under + 'px';
+  for (const r of RES) { const el = $('r_' + r); el.textContent = G.res[r]; el.parentElement.classList.toggle('low', (r === 'food' || r === 'water') && G.res[r] < 8); }
+  $('r_pop').textContent = G.units.length + '/' + G.beds();
+  $('r_power').textContent = G.power.supply + '/' + G.power.demand; $('r_power').parentElement.classList.toggle('low', G.power.demand > G.power.supply);
+  const t = (G.time % DAY) / DAY;
+  $('day').textContent = 'Day ' + G.day;
+  const attackers = G.zombies.filter(z => !z.nest).length + G.toSpawn;
+  $('phase').textContent = G.night ? (attackers ? 'Zombies: ' + attackers : 'Night, all clear') : 'Night in ' + Math.max(0, Math.ceil((NIGHT_AT - t) * DAY / (speed || 1))) + 's';
+  $('phase').classList.toggle('danger', G.night);
+  const left = G.nextSiege() - G.day;
+  $('siege').textContent = left ? `Siege in ${left} ${left === 1 ? 'night' : 'nights'}` : `Siege tonight: about ${G.waveSize(G.day)}`;
+  $('siege').classList.toggle('danger', !left);
+  if (!$('buildPanel').hidden) buildList();
+  if (!$('peoplePanel').hidden) peoplePanel();
+  if (!$('researchPanel').hidden) researchPanel();
+  if (!$('tripPanel').hidden) tripPanel();
+  if (!$('statsPanel').hidden) statsPanel();
+  if (!$('info').hidden) infoPanel();
+}
+function toast(text, tone) {
+  const el = document.createElement('div'); el.className = 'toast ' + (tone || ''); el.textContent = text;
+  $('toasts').prepend(el); while ($('toasts').children.length > 2) $('toasts').lastChild.remove();
+  setTimeout(() => el.remove(), 5500);
+}
+
+/* ---------- saving (this browser only) ---------- */
+function save() {
+  try { if (!G.over && started) { localStorage.setItem(SAVE, G.save()); return true; } if (G.over) localStorage.removeItem(SAVE); } catch (_) { /* storage blocked */ }
+  return false;
+}
+function stored() { try { const s = localStorage.getItem(SAVE); return s ? new Game(0, s) : null; } catch (_) { return null; } }
+function open_(game) {
+  G = game; sel = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); corpses = [];
+  view.cam = { x: 0, z: 1, zoom: 15, yaw: 0.7 }; window.game = G;
+}
+function begin(game) { open_(game); started = true; speed = 1; pressSpeed(); $('intro').hidden = true; }
+const fresh = () => new Game((Date.now() % 100000) + 1);
+const pressSpeed = () => document.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.speed === speed));
+window.addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+/* ---------- buttons ---------- */
+const TOGGLE = { bBuild: 'buildPanel', bPeople: 'peoplePanel', bResearch: 'researchPanel', bTrips: 'tripPanel', bStats: 'statsPanel', bMenu: 'menuPanel' };
+let armedNew = false;
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (TOGGLE[b.id]) { setTool(null); return show($(TOGGLE[b.id]).hidden ? TOGGLE[b.id] : null); }
+  if (d.cat) { cat = d.cat; return buildList(); }
+  if (d.build) return setTool(d.build);
+  if (d.find) { sel = G.units.find(u => u.id == d.find); if (sel) { view.cam.x = sel.x; view.cam.z = sel.z; show('info'); } return; }
+  if (d.shift) { G.shift(d.job, +d.shift); return refresh(); }
+  if (d.tech) { if (!G.startResearch(d.tech)) toast('Not enough materials for that research yet.', 'warn'); return refresh(); }
+  if (d.squad) { squad = Math.max(1, Math.min(6, squad + +d.squad)); return refresh(); }
+  if (d.trip) { G.launch(d.trip, squad); return refresh(); }
+  if (d.speed !== undefined) { speed = +d.speed; return pressSpeed(); }
+  if (d.act) {
+    if (d.act === 'attack') G.order = G.order === sel ? null : sel;
+    if (d.act === 'priority') sel.priority = !sel.priority;
+    if (d.act === 'upgrade') G.upgrade(sel);
+    if (d.act === 'cancel') G.cancelUpgrade(sel);
+    if (d.act === 'move') return setTool(sel.type, sel);
+    if (d.act === 'demolish') { if (sel.armed) { G.demolish(sel); sel = null; return show(null); } sel.armed = true; const s = sel; setTimeout(() => s.armed = false, 3000); }
+    return refresh();
+  }
+  switch (b.id) {
+    case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; clamp(); break;
+    case 'bPlace': confirmPlace(); break;
+    case 'bDone': setTool(null); break;
+    case 'bLeft': view.cam.yaw -= Math.PI / 4; break;
+    case 'bRight': view.cam.yaw += Math.PI / 4; break;
+    case 'bStart': begin(fresh()); break;
+    case 'bContinue': { const s = stored(); begin(s || fresh()); break; }
+    case 'bAgain': begin(fresh()); break;
+    case 'bSave': toast(save() ? 'Camp saved in this browser.' : 'This browser would not store the save.', 'good'); break;
+    case 'bNew':
+      if (!armedNew) { armedNew = true; b.textContent = 'Tap again to abandon this camp'; setTimeout(() => { armedNew = false; b.textContent = 'Start a new camp'; }, 3000); return; }
+      armedNew = false; b.textContent = 'Start a new camp'; try { localStorage.removeItem(SAVE); } catch (_) { /* ignore */ } begin(fresh()); break;
+    case 'bAnyway': document.body.classList.add('anyway'); break;
+  }
+});
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'focus') G.focus = ev.target.value;
+  const id = ev.target.dataset.unit;
+  if (id) { const u = G.units.find(x => x.id == id); if (u) G.setJob(u, ev.target.value); }
+  ev.target.blur(); refresh();
+});
+
+/* ---------- touch and mouse ---------- */
+const pointers = new Map(); let gesture = null;
+const zoomTo = z => view.cam.zoom = Math.max(6, Math.min(42, z));
+const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function two() { const [a, b] = [...pointers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+function pan(from, to) { const a = view.ground(from.x, from.y), b = view.ground(to.x, to.y); view.cam.x = Math.max(-N, Math.min(N, view.cam.x + a.x - b.x)); view.cam.z = Math.max(-N, Math.min(N, view.cam.z + a.z - b.z)); }
+canvas.addEventListener('pointerdown', e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+  pointers.set(e.pointerId, pos(e));
+  if (pointers.size === 1) {
+    const p = pos(e), g = view.ground(p.x, p.y);
+    let drag = false;
+    if (tool) { const [w, d] = footprint(), c = center(tool.i, tool.j, w, d); drag = Math.abs(g.x - c.x) < w + .8 && Math.abs(g.z - c.z) < d + .8; }
+    gesture = { start: p, moved: false, ghost: drag };
+  } else gesture = { two: two(), moved: true };
+});
+canvas.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId); if (!prev || !gesture) return;
+  const p = pos(e); pointers.set(e.pointerId, p);
+  if (pointers.size >= 2 && gesture.two) {
+    const n = two(), o = gesture.two;
+    zoomTo(view.cam.zoom * o.d / n.d);
+    let turn = n.a - o.a; if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
+    view.cam.yaw += turn; pan(o, n); gesture.two = n; return;
+  }
+  if (!gesture.start) return;
+  if (!gesture.moved && Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) < 9) return;
+  gesture.moved = true;
+  if (gesture.ghost && tool) { const g = view.ground(p.x, p.y); moveGhost(g.x, g.z); tool.last = null; } else pan(prev, p);
+});
+function up(e) {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  pointers.delete(e.pointerId);
+  if (gesture && !gesture.moved && e.type === 'pointerup') tap(p);
+  if (!pointers.size) gesture = null;
+}
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomTo(view.cam.zoom * (e.deltaY > 0 ? 1.1 : 1 / 1.1)); }, { passive: false });
+function tap(p) {
+  const g = view.ground(p.x, p.y);
+  if (tool) { moveGhost(g.x, g.z); tool.last = null; return; }
+  let best = null, bd = 30;
+  for (const u of G.units) { const q = view.project(u.x, u.tower ? 4.5 : 1, u.z), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = u; } }
+  if (!best && Math.abs(g.x) < N && Math.abs(g.z) < N) {
+    const [i, j] = cellOf(g.x, g.z), e = G.grid[j * N + i];
+    if (e && (e.kind === 'building' || e.type === 'nest' || e.type === 'ruin')) best = e;
+  }
+  sel = best; show(best ? 'info' : null);
+}
+window.addEventListener('keydown', e => { if (e.key === 'r' && tool) $('bRotate').click(); if (e.key === 'Escape') { setTool(null); show(null); } if (e.key === 'q') $('bLeft').click(); if (e.key === 'e') $('bRight').click(); });
+
+/* ---------- loop ---------- */
+let last = performance.now(), acc = 0, ui = 0, autosave = 0, wasWon = false;
+function frame(now) {
+  const real = Math.min(.1, (now - last) / 1000); last = now; clock += real * (speed ? 1 : 0);
+  if ($('intro').hidden) {
+    acc += real * speed; while (acc >= .05) { G.step(.05); acc -= .05; }
+    if ((autosave += real) > 10) { autosave = 0; save(); }
+  }
+  for (const e of G.events.splice(0)) toast(e.text, e.tone);
+  if (G.over && $('over').hidden) { save(); $('over').hidden = false; $('overText').textContent = `The camp held out until day ${G.day}. ${G.kills} zombies stopped, ${G.built} buildings finished.`; }
+  render();
+  if ((ui += real) > .25) { ui = 0; refresh(); }
+  requestAnimationFrame(frame);
+}
+window.app = { view, step: s => { for (let t = 0; t < s; t += .05) G.step(.05); }, save, get tool() { return tool; } };
+const saved = stored();
+open_(saved || fresh());
+if (saved) { $('bContinue').hidden = false; $('bContinue').textContent = 'Continue day ' + saved.day; $('bStart').textContent = 'New camp'; }
+refresh(); requestAnimationFrame(frame);
+})();

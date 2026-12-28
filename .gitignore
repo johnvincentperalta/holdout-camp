@@ -1,0 +1,8 @@
+# everything here is rebuilt by build_all.sh
+out/
+characters_out/
+proto/holdout.html
+proto/shot_*.png
+__pycache__/
+*.zip
+/Assembled_test_camp.png

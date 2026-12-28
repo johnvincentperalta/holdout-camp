@@ -1,0 +1,49 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install tools
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Build assets and game, then test
+        run: bash build_all.sh
+      - name: Keep the playable game
+        uses: actions/upload-artifact@v7
+        with:
+          name: holdout-camp
+          path: proto/holdout.html
+          if-no-files-found: error
+      - name: Keep the asset packs
+        uses: actions/upload-artifact@v7
+        with:
+          name: asset-packs
+          path: |
+            out
+            characters_out
+      - name: Keep the screenshots (also after a failure)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: proto/shot_*.png
+          if-no-files-found: ignore

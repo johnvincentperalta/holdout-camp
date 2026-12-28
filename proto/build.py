@@ -1,0 +1,71 @@
+"""Packs the models the game uses and inlines everything into one page: holdout.html"""
+import base64, json, os, sys
+import numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'source'))
+from lowpoly import *
+from environment import A
+from basebuilding import B
+from survival import S
+
+COLORS, MODELS = [list(rgb(i)) for i in range(len(NAMES))], {}
+def color(hexa):
+    c = [int(hexa[i:i+2],16) for i in (0,2,4)]
+    if c not in COLORS: COLORS.append(c)
+    return COLORS.index(c)
+def pack(name, mesh, joints=None):
+    q = np.round(mesh.v*500); assert np.abs(q).max() < 32767, name
+    rec = np.zeros(mesh.tris, dtype=[('v','<i2',9),('c','u1'),('j','u1')])
+    rec['v'] = q.reshape(-1,9); rec['c'] = mesh.c
+    if joints is not None: rec['j'] = joints
+    MODELS[name] = base64.b64encode(rec.tobytes()).decode()
+
+assets = {}
+for f in A+B+S:
+    a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
+src = open(os.path.join(HERE,'app.js')).read()
+wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}
+for n in sorted(wanted): pack(n, assets[n].total())
+
+gate = assets['SM_Gate_Wood_Double_A']
+pack('gate_frame', gate.mesh)
+for (pn, m, p, _), key in zip(gate.parts, ('gate_L','gate_R')): pack(key, m)
+
+def part(boxes):
+    m = Mesh()
+    for w,h,d,x,y,z,c in boxes:
+        b = box(w,h,d,'stone',x,y,z); m += Mesh(b.v, np.full(b.tris, color(c)))
+    return m
+pack('load_wood', part([(.6,.14,.14,0,1.12,.34,'a5652f'),(.6,.14,.14,0,1.27,.34,'7d4a24')]))
+pack('load_stone', part([(.34,.28,.26,0,1.1,.34,'8f8a87')]))
+pack('load_food', part([(.32,.26,.24,0,1.1,.34,'c9a063'),(.2,.08,.18,0,1.36,.34,'d8452f')]))
+pack('bolt', part([(.16,.16,.16,0,-.08,0,'f4c224')]))
+pack('spit', part([(.2,.2,.2,0,-.1,0,'6fe03a')]))
+pack('water', part([(2.0,.04,2.0,0,0,0,'2f86c9'),(.7,.01,.16,-.2,.045,-.3,'7cc4ee'),(.5,.01,.14,.4,.045,.45,'7cc4ee')]))
+
+# characters: bind-pose meshes + shared clips + per-character hip height (keeps feet on the ground)
+import characters as ch
+def b64(a): return base64.b64encode(a.tobytes()).decode()
+CHARS = {'clips':{}, 'bones':[[p, *map(float,ch.BIND[i])] for i,p in enumerate(ch.PARENT)], 'hips':{}}
+for group,table,clips in (('S',ch.SURVIVORS,ch.SURVIVOR_CLIPS),('Z',ch.ZOMBIES,ch.ZOMBIE_CLIPS)):
+    for key,params in table.items():
+        V,col,J = ch.humanoid(params,0); baked = ch.bake(V,J,clips); name = group+'_'+key
+        pack(name, Mesh(V, np.array([color(ch.C[i]) for i in col])), J)
+        CHARS['hips'][name] = {c:[round(float(fr[2][1]),3) for fr in frames] for c,frames in baked.items()}
+        CHARS['clips'].setdefault(group, {c:{'dur':clips[c][0],'loop':clips[c][2],
+            'q':b64(np.round(np.array([fr[1] for fr in frames])*32767).astype('<i2'))} for c,frames in baked.items()})
+hand = ch.BI['hand_R']
+for tn,parts in ch.TOOLS.items():
+    m = ch.tool(parts)
+    pack('tool_'+tn, Mesh(m.v+ch.BIND[hand], np.array([color('%02x%02x%02x' % rgb(i)) for i in m.c])), np.full(m.tris,hand))
+
+missing = [n for n in ['SM_Cabin_L1','SM_Stump_A','SM_Corner_Wood_Palisade_A','SM_Wall_Concrete_A','SM_Well_A','SM_Ruin_Bunker_A','SM_ZombieNest_A','SM_Deer_A','SM_Tyre_A'] if n not in MODELS]
+assert not missing, missing
+page = open(os.path.join(HERE,'page.html')).read()
+js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
+js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
+for f in ('sim.js','view.js','anim.js','app.js'):
+    js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
+    js += js_part + '\n'
+open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')
+print(len(MODELS),'models', os.path.getsize(os.path.join(HERE,'holdout.html'))//1024,'KB')
