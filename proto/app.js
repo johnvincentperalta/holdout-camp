@@ -27,8 +27,8 @@ const decor = [];
 const MODEL = { tent: 'SM_Shelter_Tent_A', cabin: 'SM_Cabin_L1', cabin2: 'SM_Cabin_L2', cabin3: 'SM_Cabin_L3', warehouse: 'SM_Warehouse_A', spikes: 'SM_Spikes_Barricade_B', campfire: 'SM_Campfire_Lit_A',
   tower: 'SM_Watchtower_Wood_L1', tower2: 'SM_Watchtower_Wood_L2', tower3: 'SM_Watchtower_Metal_L3', turret: 'SM_Turret_A', greenhouse: 'SM_Greenhouse_A', well: 'SM_Well_A', kitchen: 'SM_CookPot_A',
   workshop: 'SM_Workbench_A', lab: 'SM_ResearchDesk_A', medbay: 'SM_Shelter_Tent_Medical_A', generator: 'SM_Generator_A', solar: 'SM_SolarPanel_A', lamp: 'SM_Floodlight_A', barricade: 'SM_Sandbags_Straight_A', wire: 'SM_BarbedWire_A', post: 'SM_Sandbags_Ring_A',
-  watertower: 'SM_WaterTower_A', sawmill: 'SM_Sawmill_A', forge: 'SM_SmithBench_A', radio: 'SM_RadioMast_A' };
-const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1, watertower: 1.35, sawmill: 1.8, forge: 1.15 };
+  watertower: 'SM_WaterTower_A', sawmill: 'SM_Sawmill_A', forge: 'SM_SmithBench_A', radio: 'SM_RadioMast_A', plant: 'SM_Tree_Pine_C' };
+const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1, watertower: 1.35, sawmill: 1.8, forge: 1.15, plant: .35 };
 /* loose props from the reference sheets that dress a finished building */
 const PROPS = { kitchen: [['SM_SpitRoast_A', 0, 1.25, .8]], sawmill: [['SM_PlankPile_A', 0, 1.35, .9]], forge: [['SM_Anvil_A', .6, .8, .9]] };
 /* long, thin pieces that turn to follow the line they are part of */
@@ -76,7 +76,11 @@ function drawSite(b) {
   if (done > 0) drawBuilding(b.type, b, { sy: .12 + .88 * done });
 }
 function drawNode(n) {
-  if (n.type === 'tree') view.draw(n.amount > 0 ? ['SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_B'][n.variant] : 'SM_Stump_A', n.x, 0, n.z, n.yaw, n.amount > 0 ? { scale: .9 } : {});
+  if (n.type === 'tree') {
+    const kind = ['SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_B'][n.variant];
+    if (n.stump) view.draw('SM_Stump_A', n.x, 0, n.z, n.yaw);
+    else view.draw(kind, n.x, 0, n.z, n.yaw, { scale: n.sapling ? .2 + (3 - n.sapling) * .18 : .9, tint: G.weather === 'snow' ? [.92, .95, 1, .28] : G.season() === 'Autumn' && n.variant === 3 ? [.86, .45, .1, .5] : undefined });
+  }
   else if (n.type === 'rock') view.draw(n.amount > 0 ? (n.variant % 2 ? 'SM_Rock_Cluster_A' : 'SM_Rock_Medium_B') : 'SM_Rock_GravelPile_A', n.x, 0, n.z, n.yaw, { scale: .85 });
   else if (n.type === 'berry') view.draw(n.amount > 0 ? 'SM_Bush_BerryRed_A' : 'SM_Bush_B', n.x, 0, n.z, n.yaw);
   else if (n.type === 'scrap') view.draw(n.amount > 0 ? 'SM_CarWreck_A' : 'SM_Tyre_A', n.x, 0, n.z, n.yaw, { scale: .9 });
@@ -90,6 +94,7 @@ const HIPS = window.CHARS.hips;
 const OUTFITS = { worker: ['Worker', 'Hoodie', 'Denim'], gatherer: ['Gatherer', 'Masked'], hunter: ['Hunter', 'Camo'], soldier: ['Soldier', 'Military'], engineer: ['Engineer', 'Jumpsuit'] };
 const CROWD = { walker: ['Walker', 'Civilian', 'Nurse', 'Police', 'Hazmat', 'Cone'], infected: ['Infected', 'Mutant'] };
 function charKind(e) {
+  if (e.job === 'child') return FEMALE.has(e.name.split(' ')[0]) ? 'S_Hoodie_F' : 'S_Hoodie';
   if (e.kind === 'zombie') { const l = CROWD[e.type]; return 'Z_' + (l ? l[e.id % l.length] : cap1(e.type)); }
   const female = FEMALE.has(e.name.split(' ')[0]);
   let list = OUTFITS[e.job] || [cap1(e.job)];
@@ -100,7 +105,7 @@ function charKind(e) {
 }
 function clipFor(u) {
   const t = u.task && u.task.type;
-  let clip = 'Idle', tool = u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter' ? 'Rifle' : null;
+  let clip = 'Idle', tool = (u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter') && t !== 'sleep' ? 'Rifle' : null;
   if (u.anim === 'sleep') return ['Rest', null];
   if (u.anim === 'aim') return ['Aim', 'Rifle'];
   if (u.anim === 'walk') clip = u.carry ? 'Carry' : t === 'flee' || t === 'fight' || t === 'assault' ? 'Run' : 'Walk';
@@ -109,6 +114,8 @@ function clipFor(u) {
     if (u.fighting) clip = 'Fight';
     else if (t === 'gather') { clip = 'Gather'; tool = u.task.res === 'wood' && u.task.target.type === 'tree' ? 'Axe' : u.task.res === 'food' ? null : 'Hammer'; if (u.task.res === 'food') clip = 'Harvest'; }
     else if (t === 'build' || t === 'repair' || t === 'service') { clip = 'Build'; tool = 'Hammer'; }
+    else if (t === 'clear') { clip = 'Gather'; tool = 'Axe'; }
+    else if (t === 'burn') clip = 'Harvest';
     else if (t === 'farm') { clip = u.task.target.stage === 3 ? 'Harvest' : 'Farm'; tool = clip === 'Farm' ? 'Hoe' : null; }
     else if (t === 'eat' || t === 'sip') clip = 'Eat';
   }
@@ -127,18 +134,18 @@ function person(e) {
   if (st.hit > clock && (clip === 'Idle' || clip === 'Aim' || clip === 'Walk')) clip = 'Hit';
   if (clip !== st.clip) { st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
   const y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
-  drawChar(st.kind, e.x, y, e.z, e.yaw, clip, clock - st.t0, tool, e.carry && clip === 'Carry' ? e.carry.res : null);
+  drawChar(st.kind, e.x, y, e.z, e.yaw, clip, clock - st.t0, tool, e.carry && clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1);
 }
-function drawChar(kind, x, y, z, yaw, clip, time, tool, load) {
+function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale) {
   const bones = window.Anim.pose(kind, clip, time);
-  view.draw(kind, x, y, z, yaw, { bones });
+  view.draw(kind, x, y, z, yaw, { bones, scale });
   if (tool) view.draw('tool_' + tool, x, y, z, yaw, { bones });
   if (load) view.draw(load === 'wood' ? 'load_wood' : load === 'stone' || load === 'metal' ? 'load_stone' : 'load_food', x, y, z, yaw);
 }
 function fallen() {
   for (const [e, st] of seen) {
     if ((e.kind === 'zombie' ? G.zombies : G.units).includes(e)) continue;
-    if (e.hp <= 0 && st.kind) corpses.push({ kind: st.kind, x: e.x, z: e.z, yaw: e.yaw, t0: clock });
+    if (e.kind !== 'zombie' && e.hp <= 0 && st.kind) corpses.push({ kind: st.kind, x: e.x, z: e.z, yaw: e.yaw, t0: clock });
     seen.delete(e);
   }
   corpses = corpses.filter(c => clock - c.t0 < 5);
@@ -157,12 +164,15 @@ function claimEdge() {
 function render() {
   const nt = G.night ? Math.max(nightAmount(), .15) : nightAmount();
   view.begin(nt);
-  view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [.47, .68, .22, 1] });
-  view.draw('pad', 0, -.01, 0, 0, { scale: N * CELL, tint: nt > .5 ? [.29, .44, .32, 1] : [.52, .74, .25, 1] });
+  const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
+  view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
+  view.draw('pad', 0, -.01, 0, 0, { scale: N * CELL, tint: [...field.map((v, i) => v * (1 - nt * [.45, .4, .2][i])), 1] });
+  for (const c in G.paths) if (G.paths[c] > 8 && !G.grid[c]) { const p = center(c % N, (c / N) | 0); view.draw('pad', p.x, 0, p.z, 0, { scale: 1.5, tint: [.62 - nt * .3, .5 - nt * .25, .3 - nt * .1, 1] }); }
   view.blend(true);
   const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .28 });
   for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
-  for (const u of G.units) if (!u.tower) shadow(u.x, u.z, .42);
+  for (const u of G.units) if (!u.tower && !u.inside) shadow(u.x, u.z, .42);
+  if (nt > .3) for (const b of G.buildings) if (b.done && G.occupied(b)) view.draw('disc', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.45, alpha: .3, tint: [1, .78, .3, 1] });
   for (const z of G.zombies) shadow(z.x, z.z, z.type === 'heavy' ? .62 : .42);
   for (const d of G.deer) shadow(d.x, d.z, .6);
   if (sel && !sel.gone) view.draw('disc', sel.x, .04, sel.z, 0, { scale: sel.kind === 'unit' ? .8 : Math.max(sel.w, sel.d) * 1.3, alpha: .6, tint: [.95, .72, .1, 1] });
@@ -176,7 +186,15 @@ function render() {
     else { view.draw('pad', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.8, tint: [.55, .4, .22, 1] }); drawSite(b); }
   }
   for (const d of G.deer) view.draw('SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * .1 : 0, d.z, d.yaw);
-  for (const u of G.units) person(u);
+  for (const u of G.units) if (!u.inside) person(u);
+  for (const b of G.bodies) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30);
+  for (const g of G.graves) view.draw('grave', g.x, 0, g.z, 0);
+  if (G.trader) drawChar('S_Jumpsuit', G.stores.x - 2.2, 0, G.stores.z + 1.2, .8, 'Idle', clock);
+  for (const b of G.buildings) if (b.fire > 0) for (let k = 0; k < 6; k++) {
+    const a = k * 2.4 + b.id, x = b.x + Math.cos(a) * b.w * .7, z = b.z + Math.sin(a) * b.d * .7, f = (clock * 1.7 + k * .37) % 1;
+    view.draw('flame', x, .4 + (k % 3) * .7, z, a, { scale: .9 + Math.sin(clock * 11 + k) * .25, glow: true });
+    view.draw('smoke', x + f, 2.4 + f * 3, z, a, { scale: 1 - f * .5 });
+  }
   for (const z of G.zombies) person(z);
   fallen();
   for (const s of G.shots) for (let k = .15; k < 1; k += .2) view.draw(s.kind || 'bolt', s.a.x + (s.b.x - s.a.x) * k, s.a.y + (s.b.y - s.a.y) * k, s.a.z + (s.b.z - s.a.z) * k, 0, { glow: true });
@@ -203,21 +221,37 @@ function render() {
   if (tool) claimEdge();
   labels();
 }
+const GROUND = { Spring: [[.47, .68, .22], [.52, .74, .25]], Summer: [[.52, .66, .21], [.6, .73, .25]], Autumn: [[.58, .55, .22], [.67, .62, .26]], Winter: [[.55, .62, .48], [.66, .72, .58]], Snow: [[.82, .86, .9], [.92, .95, .98]], Dry: [[.66, .6, .28], [.76, .7, .34]] };
+function sky(w, h) {
+  const t = speed ? clock : 0;
+  if (G.weather === 'rain' || G.weather === 'storm') {
+    ctx.strokeStyle = 'rgba(190,215,240,.5)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 0, n = G.weather === 'storm' ? 230 : 120; i < n; i++) { const x = (i * 97.3 + t * 90) % (w + 60) - 30, y = (i * 53.7 + t * 620) % h; ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 14); }
+    ctx.stroke();
+    if (G.weather === 'storm' && t % 7 < .12) { ctx.fillStyle = 'rgba(235,240,255,.35)'; ctx.fillRect(0, 0, w, h); }
+  } else if (G.weather === 'snow') {
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    for (let i = 0; i < 130; i++) ctx.fillRect((i * 79.1 + Math.sin(t + i) * 14 + w) % w, (i * 41.3 + t * (28 + i % 5 * 8)) % h, 2, 2);
+  } else if (G.weather === 'fog') { ctx.fillStyle = 'rgba(205,212,210,.34)'; ctx.fillRect(0, 0, w, h); }
+  else if (G.weather === 'drought') { ctx.fillStyle = 'rgba(255,170,40,.10)'; ctx.fillRect(0, 0, w, h); }
+}
 function labels() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
   if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) { overlay.width = w * dpr; overlay.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  sky(w, h);
   const bar = (x, y, z, f, color) => { const p = view.project(x, y, z); ctx.fillStyle = 'rgba(15,20,16,.75)'; ctx.fillRect(p.x - 16, p.y, 32, 5); ctx.fillStyle = color; ctx.fillRect(p.x - 15, p.y + 1, 30 * Math.max(0, Math.min(1, f)), 3); };
   for (const b of G.buildings) {
     const def = DEFS[b.type];
     if (G.isSite(b)) { const p = G.plan(b), need = Object.values(p.cost).reduce((a, c) => a + c, 0), have = Object.values(b.delivered).reduce((a, c) => a + c, 0); if (have > 0) bar(b.x, 1.6, b.z, (have / need + b.progress / p.work) / 2, '#eeb018'); }
-    else if (b.hp < def.hp - 1) bar(b.x, 2.8, b.z, b.hp / def.hp, '#e0533d');
+    else if (b.hp < def.hp * .75 || b.fire > 0) bar(b.x, 2.8, b.z, b.hp / def.hp, '#e0533d');
   }
-  for (const u of G.units) if (u.hp < 99 || sel === u) bar(u.x, u.tower ? 6.6 : 2.2, u.z, u.hp / 100, '#7cc536');
+  for (const u of G.units) if (!u.inside && (u.hp < 99 || sel === u)) bar(u.x, u.tower ? 6.6 : 2.2, u.z, u.hp / 100, '#7cc536');
   for (const z of G.zombies) if (z.hp < ZOMBIES[z.type].hp) bar(z.x, z.type === 'heavy' ? 2.8 : 2.1, z.z, z.hp / ZOMBIES[z.type].hp, '#e0533d');
   for (const n of G.nodes) if (n.type === 'nest' && n.hp < n.maxHp) bar(n.x, 3.2, n.z, n.hp / n.maxHp, '#e0533d');
   ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center';
-  for (const u of G.units) if (sel === u || u.anim === 'sleep') { const p = view.project(u.x, u.tower ? 7 : 2.5, u.z); ctx.fillStyle = '#f1eee4'; ctx.fillText(sel === u ? u.name : 'z', p.x, p.y - 3); }
+  for (const u of G.units) if (!u.inside && (sel === u || u.anim === 'sleep' || u.sick > 0)) { const p = view.project(u.x, u.tower ? 7 : 2.5, u.z); ctx.fillStyle = u.sick > 0 ? '#b9e36a' : '#f1eee4'; ctx.fillText(sel === u ? u.name : u.sick > 0 ? 'sick' : 'z', p.x, p.y - 3); }
+  for (const b of G.buildings) { const n = DEFS[b.type].beds && G.residents(b).filter(u => u.inside).length; if (n) { const p = view.project(b.x, 3.6, b.z); ctx.fillStyle = '#f1eee4'; ctx.fillText('z'.repeat(Math.min(3, n)) + ' ' + n, p.x, p.y); } }
   // arrows toward attackers that are off screen (nest wanderers are not an attack)
   const arrows = new Set();
   for (const z of G.zombies) {
@@ -232,7 +266,7 @@ function labels() {
 }
 
 /* ---------- panels ---------- */
-const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'menuPanel', 'info'];
+const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'tradePanel', 'menuPanel', 'info'];
 const costText = c => Object.entries(c).map(([r, n]) => n + ' ' + r).join(', ');
 function setTool(type, moving) {
   if (!type) { tool = null; $('placeBar').hidden = true; $('placeNote').hidden = true; return; }
@@ -285,9 +319,9 @@ function show(panel) {
   for (const id of PANELS) $(id).hidden = id !== panel;
   if (panel) refresh();
 }
-const jobSelect = u => `<select id="job${u.id}" data-unit="${u.id}" aria-label="Job for ${u.name}">${JOBS.map(j => `<option value="${j}" ${u.job === j ? 'selected' : ''}>${cap1(j)}</option>`).join('')}</select>`;
+const jobSelect = u => u.job === 'child' ? '<span>Child</span>' : `<select id="job${u.id}" data-unit="${u.id}" aria-label="Job for ${u.name}">${JOBS.map(j => `<option value="${j}" ${u.job === j ? 'selected' : ''}>${cap1(j)}</option>`).join('')}</select>`;
 const doing = u => !u.task ? 'Waiting for work' : ({ deliver: 'Carrying to stores', gather: 'Gathering ' + u.task.res, haul: 'Hauling ' + u.task.res, build: 'Building', repair: 'Repairing', farm: 'Farming', hunt: 'Hunting', draw: 'Drawing water',
-  craft: 'Making ' + u.task.make, study: 'Researching', service: 'Servicing a generator', treat: 'Treating the hurt', assault: 'Attacking the nest', man: u.tower ? 'On watch' : 'Heading to tower', patrol: 'Patrolling', eat: 'Eating', sip: 'Drinking', sleep: 'Resting', fight: 'Fighting', flee: 'Running to safety' })[u.task.type];
+  craft: 'Making ' + u.task.make, study: 'Researching', service: 'Servicing a generator', treat: 'Treating the hurt', social: 'At the campfire', clear: 'Clearing a stump', burn: 'Burning the dead', douse: 'Fighting a fire', assault: 'Attacking the nest', man: u.tower ? 'On watch' : 'Heading to tower', patrol: u.job === 'child' ? 'Playing' : 'Patrolling', eat: 'Eating', sip: 'Drinking', sleep: u.inside ? 'Asleep indoors' : u.anim === 'sleep' ? 'Sleeping outside' : 'Going to bed', fight: 'Fighting', flee: 'Running to safety' })[u.task.type];
 let held = null; // don't rebuild a list while a finger is on it, or the tap is lost
 document.addEventListener('pointerdown', e => held = e.target, true);
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(() => held = null, 60), true);
@@ -303,11 +337,22 @@ function buildList() {
     return `<button data-build="${k}" ${lock ? 'disabled' : ''}><b>${DEFS[k].name}</b><span>${lock ? 'Research ' + TECH[lock].name : costText(DEFS[k].cost)}</span></button>`;
   }).join(''));
 }
+const mood = u => u.morale > 75 ? 'Happy' : u.morale > 50 ? 'Content' : u.morale > 30 ? 'Unhappy' : 'Desperate';
+const TRAIT = { build: 'Building', gather: 'Gathering', farm: 'Farming', craft: 'Crafting', fight: 'Fighting', heal: 'Healing' };
+const skills = u => Object.keys(TRAIT).map(k => [k, G.level(u, k)]).filter(s => s[1]).map(([k, n]) => TRAIT[k] + ' ' + '★'.repeat(n)).join(', ');
+function about(u) {
+  const mate = u.partner && G.units.find(o => o.id === u.partner), home = G.buildings.find(b => b.id === u.home);
+  return `<p>${mood(u)} (${Math.round(u.morale)}) · Age ${Math.floor(u.age)}${u.sick > 0 ? ' · <b class="danger">Sick</b>' : ''}<br>${skills(u) || 'No skills yet'}<br>${home ? 'Lives in a ' + DEFS[home.type].name.toLowerCase() : 'No bed'}${mate ? ' with ' + mate.name : ''}</p>`;
+}
+function tradePanel() {
+  const t = G.trader;
+  setHTML($('trade'), t ? `<p>They want <b>${costText(t.give)}</b><br>and offer <b>${costText(t.get)}</b>.</p><button data-act="trade" ${Object.keys(t.give).some(r => G.res[r] < t.give[r]) ? 'disabled' : ''}>Make the trade</button><p class="note">They leave at dawn.</p>` : '<p>The caravan has gone.</p>');
+}
 function peoplePanel() {
   const rows = JOBS.map(j => `<div class="jobrow"><span>${cap1(j)}s</span><button data-shift="-1" data-job="${j}" aria-label="One fewer ${j}">−</button><b>${G.units.filter(u => u.job === j).length}</b><button data-shift="1" data-job="${j}" aria-label="One more ${j}">+</button></div>`).join('');
   const focus = `<label class="row">Gather first <select id="focus">${['auto', 'wood', 'stone', 'metal', 'fuel', 'meds'].map(f => `<option value="${f}" ${G.focus === f ? 'selected' : ''}>${f === 'auto' ? 'Whatever is short' : cap1(f)}</option>`).join('')}</select></label>`;
   setHTML($('peopleJobs'), rows + focus + `<p>Storage ${G.cap()} of each. A newcomer arrives at dawn if there is a free bed, ${G.units.length * 2} food and ${G.units.length} water.</p>`);
-  setHTML($('people'), G.units.map(u => `<div class="person"><button data-find="${u.id}"><b>${u.name}</b><span>${doing(u)}</span></button>${jobSelect(u)}<small>Health ${Math.round(u.hp)} · Food ${Math.round(u.hunger)} · Water ${Math.round(u.thirst)} · Energy ${Math.round(u.energy)}</small></div>`).join(''));
+  setHTML($('people'), G.units.map(u => `<div class="person"><button data-find="${u.id}"><b>${u.name}</b><span>${doing(u)}</span></button>${jobSelect(u)}<small>${mood(u)}${u.sick > 0 ? ', sick' : ''}${skills(u) ? ' · ' + skills(u) : ''}<br>Health ${Math.round(u.hp)} · Food ${Math.round(u.hunger)} · Water ${Math.round(u.thirst)} · Energy ${Math.round(u.energy)}</small></div>`).join(''));
 }
 function researchPanel() {
   const cur = G.research;
@@ -336,13 +381,14 @@ function statsPanel() {
   const bars = hist.slice(-20).map((p, i) => { const bh = p.pop / max * 46; return `<rect x="${i * 11}" y="${50 - bh}" width="8" height="${bh}" fill="#8fd047"><title>Day ${p.day}: ${p.pop}</title></rect>`; }).join('');
   const nests = G.nodes.filter(n => n.type === 'nest').length;
   setHTML($('stats'), `<p class="note">People at each dawn (peak ${max})</p><svg viewBox="0 0 220 50" width="100%" role="img" aria-label="Population by day">${bars}</svg>
-    <p>Day ${G.day}<br>Zombies stopped ${G.kills}<br>Buildings finished ${G.built}<br>People lost ${G.lost}<br>Nests left ${nests} of 3<br>Power ${G.power.supply} made, ${G.power.demand} needed</p>
+    <p>Day ${G.day}<br>Zombies stopped ${G.kills}<br>Buildings finished ${G.built}<br>People lost ${G.lost}<br>Graves ${G.graves.length}<br>Nests left ${nests} of 3<br>Power ${G.power.supply} made, ${G.power.demand} needed</p>
     <p class="note">${nests ? 'Goal: clear every nest.' : 'Goal reached. Keep growing the camp.'}</p>`);
 }
 function infoPanel() {
   if (!sel || sel.gone || sel.away) { sel = null; $('info').hidden = true; return; }
   let h;
-  if (sel.kind === 'unit') h = `<h2>${sel.name}</h2><p>${doing(sel)}${sel.carry ? ', holding ' + sel.carry.n + ' ' + sel.carry.res : ''}</p><p>Health ${Math.round(sel.hp)} · Food ${Math.round(sel.hunger)} · Water ${Math.round(sel.thirst)} · Energy ${Math.round(sel.energy)}</p>${jobSelect(sel)}`;
+  if (sel.kind === 'unit') h = `<h2>${sel.name}</h2>${about(sel)}<p>${doing(sel)}${sel.carry ? ', holding ' + sel.carry.n + ' ' + sel.carry.res : ''}</p><p>Health ${Math.round(sel.hp)} · Food ${Math.round(sel.hunger)} · Water ${Math.round(sel.thirst)} · Energy ${Math.round(sel.energy)}</p>${jobSelect(sel)}`;
+  else if (sel.type === 'tree') h = `<h2>${sel.stump ? 'Stump' : sel.sapling ? 'Sapling' : 'Tree'}</h2><p>${sel.stump ? 'A worker can dig it out. You can also build straight over it.' : sel.sapling ? 'Grows in ' + sel.sapling + (sel.sapling === 1 ? ' day.' : ' days.') : sel.amount + ' wood left.'}</p>${sel.stump ? `<button data-act="clear" aria-pressed="${!!sel.marked}">${sel.marked ? 'Marked for clearing' : 'Clear it next'}</button>` : ''}`;
   else if (sel.type === 'nest') h = `<h2>Zombie nest</h2><p>Condition ${Math.ceil(sel.hp)}/${sel.maxHp}<br>Each nest makes the night waves bigger.</p><button data-act="attack" aria-pressed="${G.order === sel}">${G.order === sel ? 'Call off the attack' : 'Send soldiers'}</button><p class="note">Soldiers ready: ${G.units.filter(u => u.job === 'soldier').length}. Change jobs under People. They attack by day.</p>`;
   else if (sel.type === 'ruin') h = `<h2>${({ house: 'Abandoned house', factory: 'Old factory', bunker: 'Military bunker' })[sel.ruin]}</h2><p>Left to scavenge:<br>${Object.entries(sel.loot).filter(([, n]) => n > 0).map(([r, n]) => n + ' ' + r).join(', ') || 'Nothing'}</p>${G.guarded(sel) ? '<p class="note">A nest is too close. Clear it first.</p>' : ''}`;
   else {
@@ -351,7 +397,9 @@ function infoPanel() {
     if (site) h += `<p>${sel.upgrading ? 'Upgrading to ' + plan.name : 'Under construction'}<br>` + Object.entries(plan.cost).map(([r, n]) => `${cap1(r)} ${sel.delivered[r] || 0}/${n}`).join(' · ') + `</p>`;
     else {
       h += `<p>Condition ${Math.ceil(sel.hp)}/${def.hp}`;
-      if (def.beds) h += '<br>Beds ' + def.beds;
+      if (def.beds) h += '<br>Beds ' + def.beds + '<br>' + (G.residents(sel).map(u => u.name + (u.inside ? ' (asleep)' : '')).join(', ') || 'Nobody lives here yet');
+      if (def.farm) h += '<br>Soil ' + Math.round(sel.soil * 100) + '%';
+      if (sel.fire > 0) h += '<br><b class="danger">On fire</b>';
       if (def.range) h += `<br>Range ${def.range} m${def.auto ? '' : ', needs a guard'}`;
       if (def.farm) h += '<br>' + ['Waiting for a farmer', 'Sprouting', 'Growing', 'Ripe'][sel.stage] + (G.res.water ? '' : '. Dry, growing slowly');
       if (def.use) h += G.power.on ? '<br>Powered' : '<br>No power';
@@ -386,6 +434,10 @@ function refresh() {
   if (!$('researchPanel').hidden) researchPanel();
   if (!$('tripPanel').hidden) tripPanel();
   if (!$('statsPanel').hidden) statsPanel();
+  if (!$('tradePanel').hidden) tradePanel();
+  $('bTrade').hidden = !G.trader;
+  $('bAuto').setAttribute('aria-pressed', G.autoClear);
+  $('sky').textContent = G.season() + (G.weather === 'clear' ? '' : ', ' + (G.weather === 'drought' ? 'dry heat' : G.weather));
   if (!$('info').hidden) infoPanel();
   placeInfo();
 }
@@ -412,7 +464,7 @@ window.addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 /* ---------- buttons ---------- */
-const TOGGLE = { bBuild: 'buildPanel', bPeople: 'peoplePanel', bResearch: 'researchPanel', bTrips: 'tripPanel', bStats: 'statsPanel', bMenu: 'menuPanel' };
+const TOGGLE = { bBuild: 'buildPanel', bPeople: 'peoplePanel', bResearch: 'researchPanel', bTrips: 'tripPanel', bStats: 'statsPanel', bTrade: 'tradePanel', bMenu: 'menuPanel' };
 let armedNew = false;
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b || b.disabled) return;
@@ -432,6 +484,8 @@ document.addEventListener('click', ev => {
     if (d.act === 'upgrade') G.upgrade(sel);
     if (d.act === 'upgradeAll') toast(G.upgradeAll(sel.type) + ' upgrades ordered.', 'good');
     if (d.act === 'cancel') G.cancelUpgrade(sel);
+    if (d.act === 'clear') sel.marked = !sel.marked;
+    if (d.act === 'trade') { if (G.acceptTrade()) return show(null); }
     if (d.act === 'move') return setTool(sel.type, sel);
     if (d.act === 'demolish') { if (sel.armed) { G.demolish(sel); sel = null; return show(null); } sel.armed = true; const s = sel; setTimeout(() => s.armed = false, 3000); }
     return refresh();
@@ -440,6 +494,7 @@ document.addEventListener('click', ev => {
     case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; tool.run = null; clamp(); placeInfo(); break;
     case 'bPlace': confirmPlace(); break;
     case 'bDone': setTool(null); break;
+    case 'bAuto': G.autoClear = !G.autoClear; refresh(); break;
     case 'bLeft': view.cam.yaw -= Math.PI / 4; break;
     case 'bRight': view.cam.yaw += Math.PI / 4; break;
     case 'bStart': begin(fresh()); break;
@@ -506,10 +561,10 @@ function tap(p) {
   const g = view.ground(p.x, p.y);
   if (tool) { tool.run = null; moveGhost(g.x, g.z); tool.last = null; placeInfo(); return; }
   let best = null, bd = 30;
-  for (const u of G.units) { const q = view.project(u.x, u.tower ? 4.5 : 1, u.z), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = u; } }
+  for (const u of G.units) { if (u.inside) continue; const q = view.project(u.x, u.tower ? 4.5 : 1, u.z), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = u; } }
   if (!best && Math.abs(g.x) < N && Math.abs(g.z) < N) {
     const [i, j] = cellOf(g.x, g.z), e = G.grid[j * N + i];
-    if (e && (e.kind === 'building' || e.type === 'nest' || e.type === 'ruin')) best = e;
+    if (e && (e.kind === 'building' || e.type === 'nest' || e.type === 'ruin' || e.type === 'tree')) best = e;
   }
   sel = best; show(best ? 'info' : null);
 }

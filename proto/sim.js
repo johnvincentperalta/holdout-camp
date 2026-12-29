@@ -6,7 +6,7 @@ const RES = ['wood', 'stone', 'metal', 'parts', 'food', 'meals', 'water', 'fuel'
 const JOBS = ['builder', 'gatherer', 'farmer', 'hunter', 'guard', 'soldier', 'engineer', 'medic', 'worker'];
 const B = (name, cat, w, d, cost, work, hp, more) => Object.assign({ name, cat, w, d, cost, work, hp }, more);
 const DEFS = {
-  tent:      B('Tent', 'Shelter', 2, 2, { wood: 10 }, 6, 80, { solid: 1, beds: 3 }),
+  tent:      B('Tent', 'Shelter', 2, 2, { wood: 10 }, 6, 160, { solid: 1, beds: 3 }),
   cabin:     B('Cabin', 'Shelter', 3, 2, { wood: 30, stone: 10 }, 16, 300, { solid: 1, beds: 4, next: 'cabin2' }),
   cabin2:    B('Cabin II', 'Shelter', 3, 2, { wood: 30, stone: 25 }, 16, 450, { solid: 1, beds: 6, next: 'cabin3', hidden: 1 }),
   cabin3:    B('Cabin III', 'Shelter', 3, 2, { wood: 50, stone: 30, metal: 10 }, 22, 600, { solid: 1, beds: 8, hidden: 1 }),
@@ -37,6 +37,7 @@ const DEFS = {
   solar:     B('Solar panel', 'Power', 2, 1, { metal: 10, parts: 5 }, 10, 90, { solid: 1, solar: 5, tech: 'solar' }),
   lamp:      B('Floodlight', 'Power', 1, 1, { metal: 4, parts: 1 }, 5, 70, { solid: 1, use: 1, tech: 'electricity' }),
   radio:     B('Radio mast', 'Power', 1, 1, { metal: 20, parts: 4 }, 14, 120, { solid: 1, tech: 'electricity' }),
+  plant:     B('Plant tree', 'Production', 1, 1, { wood: 1 }, 0, 1, { plant: 1, line: 1 }),
   stores:    B('Stores', '', 1, 1, {}, 0, 300, { solid: 1, fixed: 1, hidden: 1 }),
   campfire:  B('Campfire', '', 1, 1, {}, 0, 50, { fixed: 1, hidden: 1 }),
 };
@@ -74,6 +75,7 @@ const center = (i, j, w = 1, d = 1) => ({ x: (i + w / 2) * CELL - N, z: (j + d /
 const clampCell = v => Math.max(0, Math.min(N - 1, v));
 const cellOf = (x, z) => [clampCell(Math.floor((x + N) / CELL)), clampCell(Math.floor((z + N) / CELL))];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const fighter = u => u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter';
 
 class Game {
   constructor(seed = 7, saved) {
@@ -88,6 +90,7 @@ class Game {
     this.over = false; this.won = false; this.kills = 0; this.built = 0; this.lost = 0; this.history = [];
     this.power = { supply: 0, demand: 0, on: false };
     this.setup();
+    this.initLife();
     this.record();
   }
   rand() { let t = (this.seed = (this.seed + 0x6D2B79F5) >>> 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
@@ -134,7 +137,7 @@ class Game {
   }
   add(type, i, j, rot, done) {
     const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d;
-    const b = { id: this.nextId++, kind: 'building', type, i, j, w, d, rot, done: !!done, hp: def.hp, progress: 0, delivered: {}, incoming: {}, priority: false, upgrading: null, stage: 0, grow: 0, tank: 0, broken: false, cool: 0, ...center(i, j, w, d) };
+    const b = { id: this.nextId++, kind: 'building', type, i, j, w, d, rot, done: !!done, hp: def.hp, progress: 0, delivered: {}, incoming: {}, priority: false, upgrading: null, stage: 0, grow: 0, tank: 0, broken: false, cool: 0, soil: 1, fire: 0, ...center(i, j, w, d) };
     this.buildings.push(b);
     for (const c of this.cells(b)) this.grid[c] = b;
     return b;
@@ -145,19 +148,26 @@ class Game {
   placeError(type, i, j, rot, ignore) {
     const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d, r = this.claim();
     if (i < 20 - r || j < 20 - r || i + w > 20 + r || j + d > 20 + r) return 'That is outside your claim. Research a wider claim to build there.';
-    for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) { const e = this.grid[y * N + x]; if (e && e !== ignore) return 'That spot is taken. Move the outline to open ground.'; }
+    for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) { const e = this.grid[y * N + x]; if (e && e !== ignore && !(e.stump || e.sapling)) return 'That spot is taken. Move the outline to open ground.'; }
     return null;
   }
   canPlace(type, i, j, rot, ignore) { return !this.placeError(type, i, j, rot, ignore); }
   place(type, i, j, rot) {
     if (this.over || !DEFS[type] || DEFS[type].hidden || this.locked(type) || !this.canPlace(type, i, j, rot)) return null;
+    if (DEFS[type].plant) return this.grid[j * N + i] || !this.pay(DEFS[type].cost) ? null : this.sapling(i, j);
+    this.clearLot(type, i, j, rot);
     return this.add(type, i, j, rot, false);
+  }
+  clearLot(type, i, j, rot) {
+    const def = DEFS[type];
+    for (let y = j; y < j + (rot % 2 ? def.w : def.d); y++) for (let x = i; x < i + (rot % 2 ? def.d : def.w); x++) { const e = this.grid[y * N + x]; if (e && e.kind === 'node' && (e.stump || e.sapling)) this.remove(e); }
   }
   /* Reposition. A finished building keeps its materials but has to be half rebuilt. */
   move(b, i, j, rot) {
     if (b.gone || DEFS[b.type].fixed || !this.canPlace(b.type, i, j, rot, b)) return false;
     if (b.upgrading) this.cancelUpgrade(b);
     for (const c of this.cells(b)) if (this.grid[c] === b) this.grid[c] = null;
+    this.clearLot(b.type, i, j, rot);
     const def = DEFS[b.type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d;
     Object.assign(b, { i, j, w, d, rot }, center(i, j, w, d));
     for (const c of this.cells(b)) this.grid[c] = b;
@@ -167,6 +177,7 @@ class Game {
   }
   remove(e) {
     const list = e.kind === 'node' ? this.nodes : this.buildings;
+    if (e.gone) return;
     list.splice(list.indexOf(e), 1);
     for (const c of this.cells(e)) if (this.grid[c] === e) this.grid[c] = null;
     e.gone = true;
@@ -227,9 +238,9 @@ class Game {
     const free = NAMES.filter(n => !this.units.concat(this.expedition ? this.expedition.team : []).some(o => o.name === n));
     const name = free.length ? free[Math.floor(this.rand() * free.length)] : 'Survivor ' + id;
     const u = { id, kind: 'unit', name, job, x: p.x, z: p.z, yaw: 0, hp: 100, hunger: 70 + this.rand() * 25, thirst: 70 + this.rand() * 25, energy: 80 + this.rand() * 20, carry: null, task: null, path: null, anim: 'idle', cool: 0, shot: 0, tower: null };
-    this.units.push(u); return u;
+    this.units.push(u); this.lifeUnit(u); return u;
   }
-  setJob(u, job) { if (!JOBS.includes(job) || u.job === job) return; this.drop(u); u.job = job; }
+  setJob(u, job) { if (!JOBS.includes(job) || u.job === job || u.job === 'child') return; this.drop(u); u.job = job; }
   /* +1 moves someone into a job from the most crowded other job; -1 sends one to gathering. */
   shift(job, delta) {
     const count = j => this.units.filter(u => u.job === j).length;
@@ -252,7 +263,7 @@ class Game {
   }
 
   /* ---------- movement ---------- */
-  passable(c) { const e = this.grid[c]; return !e || (e.kind === 'building' && (!e.done || !DEFS[e.type].solid)); }
+  passable(c) { const e = this.grid[c]; return !e || (e.kind === 'building' ? !e.done || !DEFS[e.type].solid : !!(e.stump || e.sapling)); }
   freeAt(x, z) { if (Math.abs(x) >= N || Math.abs(z) >= N) return false; const [i, j] = cellOf(x, z); return this.passable(j * N + i); }
   /* Can a body of this radius walk the straight segment from a to b? */
   clear(ax, az, bx, bz, r = .42) {
@@ -267,7 +278,7 @@ class Game {
   /* A wall, rock or building between two bodies stops a blow. */
   reach(a, b) { const dx = b.x - a.x, dz = b.z - a.z; for (let k = 1; k < 4; k++) if (!this.freeAt(a.x + dx * k / 4, a.z + dz * k / 4)) return false; return true; }
   separate(dt) {
-    const bodies = this.units.filter(u => !u.tower && u.anim !== 'sleep' && u.hp > 0).concat(this.zombies);
+    const bodies = this.units.filter(u => !u.tower && !u.inside && u.anim !== 'sleep' && u.hp > 0).concat(this.zombies);
     for (let i = 0; i < bodies.length; i++) {
       const a = bodies[i];
       for (let j = i + 1; j < bodies.length; j++) {
@@ -326,6 +337,10 @@ class Game {
       if (!u.path) return 'blocked';
     }
     u.anim = 'walk';
+    const here = cj * N + ci;
+    if (u.kind === 'unit' && !this.grid[here]) this.paths[here] = Math.min(40, (this.paths[here] || 0) + dt);
+    if (this.paths[here] > 8) speed *= 1.2;
+    if (this.weather === 'snow') speed *= .85;
     this.shortcut(u, u.path);
     const c = u.path[0];
     if (c === undefined) { u.path = null; return 'moving'; }
@@ -341,7 +356,7 @@ class Game {
   drop(u) {
     const t = u.task;
     if (t && t.type === 'haul' && t.site && !t.site.gone) t.site.incoming[t.res] = Math.max(0, (t.site.incoming[t.res] || 0) - t.n);
-    u.task = null; u.path = null; u.tower = null;
+    u.task = null; u.path = null; u.tower = null; u.inside = false;
   }
   fail(u, target, why) {
     if (target) target.avoid = this.time + 25;
@@ -370,6 +385,7 @@ class Game {
   wanted() {
     const cap = this.cap(), need = { wood: 0, stone: 0, metal: 0 };
     for (const b of this.buildings) if (this.isSite(b)) for (const r in need) need[r] += Math.max(0, this.need(b, r));
+    if (this.season() === 'Autumn' || this.cold()) need.wood += this.units.length * 4; // firewood
     if (this.focus !== 'auto' && this.res[this.focus] < cap) return [this.focus, 'wood', 'stone'];
     const score = [['wood', this.res.wood - need.wood], ['stone', (this.res.stone - need.stone) * 1.5], ['metal', (this.res.metal - need.metal) * 2.2], ['fuel', this.res.fuel * 5], ['meds', this.res.meds * 8]];
     return score.filter(([r]) => this.res[r] < cap).sort((a, b) => a[1] - b[1]).map(a => a[0]);
@@ -378,6 +394,8 @@ class Game {
 
   choose(u) {
     if (u.carry) return { type: 'deliver' };
+    if (this.isChild(u)) return this.childPlay(u);
+    const urgent = this.urgentChore(u); if (urgent) return urgent;
     const cap = this.cap(), pop = this.units.length;
     if (u.job === 'builder') {
       const sites = this.buildings.filter(b => this.isSite(b) && !(b.avoid > this.time))
@@ -390,7 +408,7 @@ class Game {
         }
       }
       for (const s of sites) for (const r in this.plan(s).cost) if (r !== 'parts' && this.need(s, r) > 0) { const g = this.gatherTask(u, r); if (g) return g; }
-      const damaged = b => b.done && b.hp < DEFS[b.type].hp && !(b.avoid > this.time) && !this.claimed(u, b);
+      const damaged = b => b.done && b.hp < DEFS[b.type].hp * (b.priority ? 1 : .85) && !(b.avoid > this.time) && !this.claimed(u, b);
       const hurt = this.nearest(this.buildings, u, b => b.priority && damaged(b)) || this.nearest(this.buildings, u, damaged);
       if (hurt && this.res.wood > 0) return { type: 'repair', target: hurt, spent: 0 };
     }
@@ -414,7 +432,7 @@ class Game {
       return this.patrol(10, 7);
     }
     if (u.job === 'medic') {
-      const hurt = this.nearest(this.units, u, o => o !== u && o.hp < 80 && !this.claimed(u, o));
+      const hurt = this.nearest(this.units, u, o => o !== u && (o.hp < 80 || o.sick > 0) && !this.claimed(u, o));
       if (hurt) return { type: 'treat', target: hurt, spent: 0 };
       const bay = this.station(u, 'medbay');
       if (bay && this.res.meds < 20 && this.res.food > 10) return { type: 'craft', target: bay, make: 'meds', timer: 0 };
@@ -440,7 +458,7 @@ class Game {
       const site = this.nearest(this.buildings, u, b => this.isSite(b) && this.ready(b) && !(b.avoid > this.time) && this.workers('build', b) < 2);
       if (site) return { type: 'build', target: site };
     }
-    return this.gatherAny(u);
+    return this.chore(u) || this.gatherAny(u);
   }
   waterSource(u) { return this.station(u, 'watertower') || this.station(u, 'well') || this.nearest(this.nodes, u, n => n.type === 'water' && !(n.avoid > this.time) && this.open(n)); }
   patrol(r0, spread) {
@@ -450,14 +468,14 @@ class Game {
 
   /* ---------- doing work ---------- */
   runTask(u, dt) {
-    const t = u.task;
+    const t = u.task, pace = this.rate(u);
     const go = target => {
       const s = this.goTo(u, target, dt);
       if (s === 'blocked') this.fail(u, target, u.name + " can't find a way through. Check that your walls have a gate.");
       return s === 'there';
     };
     const face = e => { u.yaw = Math.atan2(e.x - u.x, e.z - u.z); };
-    const work = e => { face(e); u.anim = 'work'; t.timer += dt; };
+    const work = e => { face(e); u.anim = 'work'; t.timer += dt * pace; this.practise(u, dt); };
     const carry = (res, n) => { u.carry = u.carry && u.carry.res === res ? u.carry : { res, n: 0 }; u.carry.n += n; };
     switch (t.type) {
       case 'deliver':
@@ -473,8 +491,13 @@ class Game {
           t.timer = 0;
           if (ruin) n.loot[t.res]--; else n.amount--;
           carry(t.res, 1);
+          if (n.type === 'tree' || n.type === 'rock' || n.type === 'scrap') this.noise += 1.2;
           const empty = ruin ? !(n.loot[t.res] > 0) : n.amount <= 0;
-          if (empty && !ruin) n.regrow = n.type === 'berry' ? DAY * .7 : n.type === 'scrap' ? DAY * 5 : DAY * 2.5;
+          if (empty) {
+            if (n.type === 'tree') n.stump = 1;
+            else if (n.type === 'berry') n.regrow = DAY * .7;
+            else if (!ruin || Object.values(n.loot).every(v => !(v > 0))) this.remove(n);
+          }
           if (u.carry.n >= 8 || empty) this.drop(u);
         }
         return;
@@ -497,7 +520,7 @@ class Game {
         const s = t.target;
         if (s.gone || !this.isSite(s)) return this.drop(u);
         if (!go(s)) return;
-        face(s); u.anim = 'work'; s.progress += dt;
+        face(s); u.anim = 'work'; s.progress += dt * pace; this.practise(u, dt);
         if (s.progress >= this.plan(s).work) this.finish(s);
         return;
       }
@@ -506,7 +529,7 @@ class Game {
         if (b.gone || b.hp >= DEFS[b.type].hp || this.res.wood <= 0) return this.drop(u);
         if (!go(b)) return;
         face(b); u.anim = 'work';
-        const add = Math.min(18 * dt, DEFS[b.type].hp - b.hp); b.hp += add; t.spent += add;
+        const add = Math.min(18 * dt * pace, DEFS[b.type].hp - b.hp); b.hp += add; t.spent += add; this.practise(u, dt);
         if (t.spent >= 40) { t.spent -= 40; this.res.wood--; }
         return;
       }
@@ -516,7 +539,10 @@ class Game {
         if (!go(p)) return;
         work(p);
         if (t.timer >= 3) {
-          if (p.stage === 3) { carry('food', DEFS[p.type].yield); p.stage = 0; } else p.stage = 1;
+          if (p.stage === 3) {
+            const wet = !DEFS[p.type].solid && this.nodes.some(n => n.type === 'water' && dist(n, p) < 9);
+            carry('food', Math.round(DEFS[p.type].yield * p.soil * (wet ? 1.3 : 1))); p.stage = 0; p.soil = Math.max(.6, p.soil - .04);
+          } else p.stage = 1;
           p.grow = 0; this.drop(u);
         }
         return;
@@ -528,7 +554,7 @@ class Game {
         face(d); u.anim = 'aim'; u.shot -= dt;
         if (u.shot <= 0) {
           u.shot = 1.4; d.hp -= 10; this.shots.push({ a: { x: u.x, y: 1.4, z: u.z }, b: { x: d.x, y: 1, z: d.z }, t: .12 });
-          if (d.hp <= 0) { d.gone = true; this.deer.splice(this.deer.indexOf(d), 1); carry('food', 14); this.drop(u); }
+          this.noise += 2; if (d.hp <= 0) { d.gone = true; this.deer.splice(this.deer.indexOf(d), 1); carry('food', 14); this.drop(u); }
         }
         return;
       }
@@ -536,7 +562,7 @@ class Game {
         if (t.target.gone) return this.drop(u);
         if (!go(t.target)) return;
         work(t.target);
-        if (t.timer >= 3) { carry('water', t.target.kind === 'node' ? 6 : DEFS[t.target.type].water || 12); this.drop(u); }
+        if (t.timer >= 3) { const n = t.target.kind === 'node' ? 6 : DEFS[t.target.type].water || 12; carry('water', this.weather === 'drought' ? Math.ceil(n / 2) : n); this.drop(u); }
         return;
       case 'craft': {
         const b = t.target, recipe = { parts: [{ metal: 2, wood: 1 }, 1, 4], meals: [{ food: 4, water: 1, wood: 1 }, 4, 5], meds: [{ food: 5 }, 2, 6] }[t.make];
@@ -550,7 +576,7 @@ class Game {
         const b = t.target;
         if (b.gone || !b.done || !this.research) return this.drop(u);
         if (!go(b)) return;
-        face(b); u.anim = 'work'; this.advanceResearch(dt * (u.job === 'engineer' ? .8 : .5));
+        face(b); u.anim = 'work'; this.advanceResearch(dt * pace * (u.job === 'engineer' ? .8 : .5)); this.practise(u, dt);
         return;
       }
       case 'service': {
@@ -567,12 +593,13 @@ class Game {
       }
       case 'treat': {
         const p = t.target;
-        if (p.gone || p.hp >= 98) return this.drop(u);
+        if (p.gone || p.hp >= 98 && !(p.sick > 0)) return this.drop(u);
         const bed = this.has('medbay');
         if (dist(u, p) > 1.8) { if (this.goTo(u, this.cellTarget(p.x, p.z), dt) === 'there') this.step_(u, p.x, p.z, 2.6, dt), u.anim = 'walk'; return; }
         face(p); u.anim = 'work';
         const heal = (this.res.meds > 0 ? 9 : 2) * (bed && dist(bed, p) < 8 ? 1.5 : 1) * dt;
-        p.hp = Math.min(100, p.hp + heal); t.spent += heal;
+        p.hp = Math.min(100, p.hp + heal); t.spent += heal; this.practise(u, dt);
+        if (p.sick > 0 && this.res.meds > 0) { p.sick = Math.max(0, p.sick - 25 * dt); if (!p.sick) this.res.meds--; }
         if (t.spent >= 40 && this.res.meds > 0) { t.spent = 0; this.res.meds--; }
         return;
       }
@@ -608,13 +635,51 @@ class Game {
         }
         return;
       case 'sip':
-        if (go(t.target)) { work(t.target); if (t.timer > 2) { u.thirst = 90; this.drop(u); } }
+        if (go(t.target)) { work(t.target); if (t.timer > 2) { u.thirst = 90; if (t.target.kind === 'node') this.infect(u, .2, 'from pond water'); this.drop(u); } }
         return;
       case 'sleep': {
-        const bed = t.target;
-        if (bed.gone) return this.drop(u);
-        if (go(bed)) { u.anim = 'sleep'; u.energy = Math.min(100, u.energy + 2.4 * dt); if (u.hunger > 0 && u.thirst > 0) u.hp = Math.min(100, u.hp + 1.5 * dt); }
-        if (u.energy > 65 && !this.night) this.drop(u);
+        const bed = t.target, indoors = bed.kind === 'building' && DEFS[bed.type].beds;
+        if (bed.gone || bed.fire > 0) return this.drop(u);
+        if (u.inside || go(bed)) {
+          if (indoors) u.inside = true;
+          u.anim = 'sleep'; u.energy = Math.min(100, u.energy + (indoors ? 2.6 : 1.8) * dt); u.slept = indoors ? 1 : -1;
+          if (!indoors && this.cold()) u.hp -= .2 * dt;
+          if (u.hunger > 0 && u.thirst > 0) u.hp = Math.min(100, u.hp + (indoors ? 1.6 : .8) * dt);
+        }
+        const up = fighter(u) ? u.energy > 92 || this.night : u.energy > 65 && !this.night && !(u.sick > 60);
+        if (up) this.drop(u);
+        return;
+      }
+      case 'social':
+        if (this.night) return this.drop(u);
+        if (dist(u, t.target) > 4.2) { if (this.goTo(u, t.target, dt) === 'blocked') this.fail(u, null); return; }
+        if ((this.time % DAY) / DAY < NIGHT_AT - .09) return this.drop(u);
+        face(t.target); u.anim = 'idle'; this.socialise(u, dt);
+        return;
+      case 'clear': {
+        const n = t.target;
+        if (n.gone) return this.drop(u);
+        if (!go(n)) return;
+        work(n);
+        if (t.timer >= 4) { this.remove(n); carry('wood', 2); this.drop(u); }
+        return;
+      }
+      case 'burn': {
+        const b = t.target;
+        if (b.gone) return this.drop(u);
+        if (dist(u, b) > 1.6) { if (this.goTo(u, this.cellTarget(b.x, b.z), dt) === 'there') this.step_(u, b.x, b.z, 2.6, dt), u.anim = 'walk'; return; }
+        work(b);
+        if (t.timer >= 2.5) { this.removeBody(b); this.drop(u); }
+        return;
+      }
+      case 'douse': {
+        const b = t.target;
+        if (b.gone || !(b.fire > 0)) return this.drop(u);
+        if (!go(b)) return;
+        face(b); u.anim = 'work';
+        const water = this.res.water > 0;
+        b.fire = Math.max(0, b.fire - (water ? 6 : 2) * dt * pace);
+        if (water && (t.spent += dt) > 2.5) { t.spent = 0; this.res.water--; }
         return;
       }
     }
@@ -646,38 +711,45 @@ class Game {
     if (u.thirst <= 0) u.hp -= .9 * dt;
     if (u.hunger > 40 && u.thirst > 40 && u.hp > 0) u.hp = Math.min(100, u.hp + .45 * dt);
     u.cool -= dt;
-    const fighter = u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter';
+    this.feel(u, dt);
+    const armed = fighter(u);
     const z = this.nearest(this.zombies, u, () => true), zd = z ? dist(z, u) : 1e9;
+    if (u.inside) { // behind a door: nothing to fight until they come out
+      if (!u.task || u.task.type !== 'sleep') u.inside = false;
+      else if (!(armed && zd < 14) && !(u.hunger < 20 || u.thirst < 20)) return this.runTask(u, dt);
+      else this.drop(u);
+    }
+    if (armed && u.tower && this.routine(u, z)) return this.runTask(u, dt);
 
     if (u.tower) {
       const def = DEFS[u.tower.type];
       if (u.tower.gone || u.hunger < 20 || u.thirst < 20 || u.energy < 6) this.drop(u);
       else {
         const lit = this.power.on && this.buildings.some(b => b.done && b.type === 'lamp' && dist(b, u.tower) < 11);
-        const range = def.range + (this.night ? (lit ? 2 : -3) : 0);
+        const range = def.range + (this.night ? (lit ? 2 : -3) : 0) - (this.weather === 'fog' ? 4 : 0);
         const near = z && zd <= range && zd > 0;
         if (near) {
           u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'aim'; u.shot -= dt;
-          if (u.shot <= 0) { u.shot = 1.1; z.hp -= def.dmg * this.power_(); this.shots.push({ a: { x: u.x, y: def.ground ? 1.4 : u.tower.type === 'tower' ? 4.2 : 5.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
+          if (u.shot <= 0) { u.shot = 1.1; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= def.dmg * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: def.ground ? 1.4 : u.tower.type === 'tower' ? 4.2 : 5.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
         }
         return;
       }
     }
     if (z && zd < 1.7 && this.reach(u, z)) {
       u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'work'; u.fighting = true;
-      z.hp -= (fighter ? 18 * this.power_() : 10) * dt;
+      z.hp -= (armed ? 18 * this.power_() : this.isChild(u) ? 0 : 10) * dt;
       return;
     }
     u.fighting = false;
-    if (fighter && z && zd < (u.job === 'soldier' ? 18 : u.job === 'guard' ? 14 : 8) && u.hp > 30) {
+    if (armed && z && zd < (u.job === 'soldier' ? 18 : u.job === 'guard' ? 14 : 8) && u.hp > 30) {
       if (!u.task || u.task.type !== 'fight') { this.drop(u); u.task = { type: 'fight' }; }
       if (zd < 8) {
         u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'aim'; u.shot -= dt;
-        if (u.shot <= 0) { u.shot = 1.2; z.hp -= 9 * this.power_(); this.shots.push({ a: { x: u.x, y: 1.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
+        if (u.shot <= 0) { u.shot = 1.2; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= 9 * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: 1.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
       } else if (this.goTo(u, this.cellTarget(z.x, z.z), dt, 2.9) === 'blocked') u.anim = 'idle';
       return;
     }
-    if (!fighter && zd < 5) {
+    if (!armed && zd < 5) {
       if (!u.task || u.task.type !== 'flee') { this.drop(u); u.task = { type: 'flee' }; }
       if (this.goTo(u, this.stores, dt, 3.1) !== 'moving') u.anim = 'idle';
       return;
@@ -690,11 +762,7 @@ class Game {
       const src = u.thirst < 25 && this.res.water <= 0 && this.waterSource(u);
       if (hungry || thirsty) { this.drop(u); u.task = { type: 'eat', timer: 0 }; }
       else if (src) { this.drop(u); u.task = { type: 'sip', target: src, timer: 0 }; }
-      else if (!fighter && (this.night || u.energy < 15) || u.energy < 8) {
-        this.drop(u);
-        const bed = this.nearest(this.buildings, u, b => b.done && DEFS[b.type].beds && !(b.avoid > this.time) && this.workers('sleep', b) < DEFS[b.type].beds);
-        u.task = { type: 'sleep', target: bed || this.buildings.find(b => b.type === 'campfire') || this.stores };
-      }
+      else this.routine(u, z);
     }
     if (!u.task && u.cool <= 0) { u.task = this.choose(u); if (!u.task) u.cool = 1; }
     if (u.task) this.runTask(u, dt);
@@ -729,7 +797,7 @@ class Game {
     z.anim = 'walk'; z.repath -= dt;
     z.crawl = z.type === 'walker' && z.hp < s.hp * .35;
     const speed = z.crawl ? s.speed * .45 : s.speed;
-    const u = this.nearest(this.units, z, o => !o.tower || DEFS[o.tower.type].ground), ud = u ? dist(u, z) : 1e9;
+    const u = this.nearest(this.units, z, o => !o.inside && (!o.tower || DEFS[o.tower.type].ground)), ud = u ? dist(u, z) : 1e9;
     const cover = u && u.tower ? .5 : 1; // sandbags halve what gets through
     if (u && s.range && ud < s.range && ud >= 1.5) {
       z.yaw = Math.atan2(u.x - z.x, u.z - z.z); z.anim = 'attack'; u.hp -= s.dps * cover * dt;
@@ -737,6 +805,12 @@ class Game {
       return;
     }
     if (u && ud < 1.5 && (cover < 1 || this.reach(z, u))) { z.yaw = Math.atan2(u.x - z.x, u.z - z.z); z.anim = 'attack'; u.hp -= s.dps * cover * dt; return; }
+    const lodge = !z.nest && ud > 6 && this.nearest(this.buildings, z, b => b.done && this.occupied(b));
+    if (lodge && Math.abs(z.x - lodge.x) < lodge.w + 1.4 && Math.abs(z.z - lodge.z) < lodge.d + 1.4) {
+      z.yaw = Math.atan2(lodge.x - z.x, lodge.z - z.z); z.anim = 'attack'; lodge.hp -= s.dps * .25 * dt;
+      if (lodge.hp <= 0) { this.say(DEFS[lodge.type].name + ' was broken into and destroyed.', 'bad'); for (const o of this.residents(lodge)) if (o.inside) this.drop(o); this.remove(lodge); z.path = null; }
+      return;
+    }
     const home = z.nest && this.nodes.find(n => n.id === z.nest);
     if (home && ud > 9) {            // wanderer: drift around its nest
       if (!z.to || z.repath <= 0) { z.repath = 4 + this.rand() * 5; z.to = { x: home.x + (this.rand() - .5) * 16, z: home.z + (this.rand() - .5) * 16 }; }
@@ -826,7 +900,7 @@ class Game {
   /* ---------- expeditions ---------- */
   team(size) {
     const rank = { soldier: 0, hunter: 1, gatherer: 2, guard: 3, worker: 4, builder: 5, farmer: 6, engineer: 7, medic: 8 };
-    return this.units.filter(u => u.hp > 50).sort((a, b) => rank[a.job] - rank[b.job]).slice(0, size);
+    return this.units.filter(u => u.hp > 50 && u.job !== 'child' && !(u.sick > 0)).sort((a, b) => rank[a.job] - rank[b.job]).slice(0, size);
   }
   launch(id, size) {
     const d = EXPEDITIONS[id];
@@ -848,7 +922,7 @@ class Game {
       u.hunger = Math.max(30, u.hunger - 20); u.thirst = Math.max(30, u.thirst - 20); u.energy = Math.max(10, u.energy - 30);
       u.away = false;
       if (u.hp > 0) { back.push(u); u.x = this.stores.x + 2; u.z = this.stores.z + 3; this.units.push(u); }
-      else { this.lost++; this.say(u.name + ' did not come back.', 'bad'); }
+      else { this.lost++; this.bury(u); this.say(u.name + ' did not come back.', 'bad'); }
     }
     if (!back.length) return;
     const share = Math.min(1, .45 + strength * .22);
@@ -862,7 +936,7 @@ class Game {
   waveSize(day) {
     const nests = this.nodes.filter(n => n.type === 'nest').length;
     const base = day === 1 ? 2 : day * 1.1 + 2;
-    return Math.min(60, Math.round(base * (.7 + nests * .15) * (day % SIEGE_EVERY === 0 ? 1.7 : 1)));
+    return Math.min(60, Math.round(base * (.7 + nests * .15) * (1 + Math.min(.3, this.noise / 500)) * (day % SIEGE_EVERY === 0 ? 1.7 : 1)));
   }
   record() { this.history.push({ day: this.day, pop: this.units.length, kills: this.kills, built: this.built, lost: this.lost }); if (this.history.length > 60) this.history.shift(); }
   nightFalls() {
@@ -883,7 +957,7 @@ class Game {
       const job = !counts('hunter') ? 'hunter' : !counts('soldier') ? 'soldier' : !counts('engineer') ? 'engineer' : !counts('medic') ? 'medic' : 'worker';
       const u = this.spawnUnit(job); this.say(u.name + ' joins the camp as a ' + job + '.', 'good');
     }
-    while (this.deer.length < 5) this.spawnDeer();
+    this.lifeDawn();
     this.record();
   }
   step(dt) {
@@ -895,22 +969,25 @@ class Game {
     this.night = night;
     if (this.toSpawn > 0 && (this.spawnTimer -= dt) <= 0 && this.zombies.length < 70) { this.spawnTimer = 1.1; this.toSpawn--; this.spawnEdge(this.sides[this.toSpawn % this.sides.length]); }
     for (const b of this.buildings) if (b.done && b.stage > 0 && b.stage < 3 && DEFS[b.type].farm) {
-      b.grow += dt * (this.tech.irrigation ? 1.3 : 1) * (this.res.water > 0 ? 1 : .5);
+      const open = !DEFS[b.type].solid, season = open ? { Spring: 1.15, Summer: 1, Autumn: .8, Winter: 0 }[this.season()] : 1;
+      const sky = open ? this.weather === 'rain' ? 1.3 : this.weather === 'drought' ? .6 : 1 : 1;
+      b.grow += dt * season * sky * (this.tech.irrigation ? 1.3 : 1) * (this.res.water > 0 ? 1 : .5);
       if (b.grow > DAY * DEFS[b.type].growth) { b.grow = 0; b.stage++; if (this.res.water > 0) this.res.water--; }
     }
     for (const n of this.nodes) {
       if (n.type === 'nest') {
         if (!night && (n.spawn -= dt) <= 0) { n.spawn = 35 + this.rand() * 25; if (this.zombies.filter(z => z.nest === n.id).length < 3) this.addZombie(this.day > 3 && this.rand() < .25 ? 'runner' : 'walker', n.x + 2.5, n.z + 2.5, n.id); }
-      } else if (n.amount <= 0 && n.type !== 'water' && n.type !== 'ruin' && (n.regrow -= dt) <= 0) n.amount = n.max;
+      } else if (n.type === 'berry' && n.amount <= 0 && this.season() !== 'Winter' && (n.regrow -= dt) <= 0) n.amount = n.max;
     }
     this.updatePower(dt);
+    this.lifeStep(dt);
     for (const u of this.units) if (u.hp > 0) this.updateUnit(u, dt);
     for (const z of this.zombies) if (z.hp > 0) this.updateZombie(z, dt);
     for (const d of this.deer) this.updateDeer(d, dt);
     this.separate(dt);
-    this.zombies = this.zombies.filter(z => { if (z.hp > 0) return true; this.kills++; return false; });
+    this.zombies = this.zombies.filter(z => { if (z.hp > 0) return true; this.kills++; this.leaveBody(z); return false; });
     for (const u of this.units.slice()) if (u.hp <= 0) {
-      this.drop(u); this.units.splice(this.units.indexOf(u), 1); u.gone = true; this.lost++;
+      this.bury(u); this.drop(u); this.units.splice(this.units.indexOf(u), 1); u.gone = true; this.lost++;
       this.say(u.name + (u.thirst <= 0 ? ' died of thirst.' : u.hunger <= 0 ? ' starved.' : ' was killed.'), 'bad');
     }
     if (this.expedition && (this.expedition.left -= dt) <= 0) this.resolveExpedition();
@@ -922,9 +999,9 @@ class Game {
   /* ---------- save / load ---------- */
   save() {
     const strip = (o, ...keys) => { const c = Object.assign({}, o); for (const k of keys) delete c[k]; return c; };
-    const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null });
-    const data = { v: 2 };
-    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power']) data[k] = this[k];
+    const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null, inside: false });
+    const data = { v: 3 };
+    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born']) data[k] = this[k];
     data.buildings = this.buildings.map(b => Object.assign(strip(b, 'avoid', 'open'), { incoming: {} }));
     data.nodes = this.nodes.map(n => strip(n, 'avoid'));
     data.units = this.units.map(unit);
@@ -936,16 +1013,17 @@ class Game {
   }
   restore(json) {
     const d = typeof json === 'string' ? JSON.parse(json) : json;
-    if (d.v !== 2) throw new Error('unknown save version');
+    if (d.v !== 2 && d.v !== 3) throw new Error('unknown save version');
     const order = d.order; delete d.order;
     Object.assign(this, d);
     for (const z of this.zombies) z.path = null;
     for (const e of this.nodes.concat(this.buildings)) for (const c of this.cells(e)) this.grid[c] = e;
     this.stores = this.buildings.find(b => b.type === 'stores');
     this.order = this.nodes.find(n => n.id === order) || null;
+    this.initLife();
   }
 }
 
 const api = { Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
-if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
+if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); } else root.Sim = api;
 })(this);

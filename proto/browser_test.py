@@ -76,6 +76,15 @@ with sync_playwright() as p:
     for name in ('house','factory','bunker'):
         ev(f"(()=>{{const n=game.nodes.find(n=>n.ruin==='{name}'); app.view.cam.x=n.x; app.view.cam.z=n.z; app.view.cam.zoom=9}})()"); shot('ruin_'+name)
 
+    # a living world: weather, fire, sleepers, graves, caravan
+    ev("(()=>{const g=game; g.weather='rain'; g.res.wood=100; g.graves.push({x:-9,z:19},{x:-7,z:19}); g.leaveBody({type:'walker',x:3,z:8,yaw:1,id:4}); g.trader={give:{wood:30},get:{meds:6}}; g.ignite(g.buildings.find(b=>b.type==='warehouse'),'in a test'); g.units[0].sick=100; app.view.cam.x=-6; app.view.cam.z=-6; app.view.cam.zoom=14})()")
+    pg.wait_for_timeout(600); shot('rain')
+    meds = ev('game.res.meds'); pg.tap('#bTrade'); shot('trade'); pg.tap('[data-act=trade]'); assert ev('game.res.meds') == meds + 6, 'trade by touch'
+    pg.tap('#bMenu'); pg.tap('#bAuto'); assert ev('game.autoClear') is False; pg.tap('#bAuto'); pg.tap('#bMenu')
+    ev("game.day=13; game.time=180*12+30; game.night=false; game.weather='snow'; game.zombies=[]; game.units.forEach(u=>u.hp=100); app.view.cam.x=0; app.view.cam.z=0"); shot('snow'); assert 'Winter' in pg.inner_text('#sky')
+    ev("game.day=1; game.weather='clear'; game.zombies=[]; game.bodies=[]; game.time=180*.72; game.night=true; app.step(20); game.zombies=[]; app.view.cam.zoom=12"); shot('night_homes')
+    ev("game.weather='clear'; game.night=false; game.time=180*.2")
+
     # siege night
     ev('game.zombies=[]; game.day=5; game.time=180*4.63; app.view.cam.x=0; app.view.cam.z=1; app.view.cam.zoom=17; app.step(16)'); shot('siege')
 

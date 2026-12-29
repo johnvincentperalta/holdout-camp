@@ -41,6 +41,9 @@ pack('load_wood', part([(.6,.14,.14,0,1.12,.34,'a5652f'),(.6,.14,.14,0,1.27,.34,
 pack('load_stone', part([(.34,.28,.26,0,1.1,.34,'8f8a87')]))
 pack('load_food', part([(.32,.26,.24,0,1.1,.34,'c9a063'),(.2,.08,.18,0,1.36,.34,'d8452f')]))
 pack('post', part([(.18,1.5,.18,0,0,0,'a5652f'),(.24,.08,.24,0,1.5,0,'eeb018')]))
+pack('flame', part([(.42,.3,.42,0,0,0,'e8531f'),(.28,.34,.28,0,.28,0,'f08418'),(.14,.3,.14,0,.6,0,'ffd23a')]))
+pack('smoke', part([(.34,.3,.34,0,0,0,'6b6b6b')]))
+pack('grave', part([(.6,.12,1.1,0,0,.35,'6e5134'),(.5,.62,.14,0,0,-.3,'9a9794'),(.3,.12,.14,0,.62,-.3,'9a9794')]))
 pack('bolt', part([(.16,.16,.16,0,-.08,0,'f4c224')]))
 pack('spit', part([(.2,.2,.2,0,-.1,0,'6fe03a')]))
 pack('water', part([(2.0,.04,2.0,0,0,0,'2f86c9'),(.7,.01,.16,-.2,.045,-.3,'7cc4ee'),(.5,.01,.14,.4,.045,.45,'7cc4ee')]))
@@ -66,7 +69,7 @@ assert not missing, missing
 page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
-for f in ('sim.js','view.js','anim.js','app.js'):
+for f in ('sim.js','life.js','view.js','anim.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'
 open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')

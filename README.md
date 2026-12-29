@@ -15,6 +15,7 @@ From a finished run, download `holdout-camp` (the game, open the HTML file in a 
 |---|---|
 | `source/` | Python scripts that generate every GLB model |
 | `proto/sim.js` | Game rules, no graphics (the part to port to an engine) |
+| `proto/life.js` | Seasons, weather, fire, soil, wildlife and people; see `docs/world.md` |
 | `proto/test.js` | Rule tests and scripted play-throughs |
 | `proto/balance.js` | Balance report: 30 games per scripted player, shown on each GitHub run. `--save` updates the baseline |
 | `proto/app.js`, `view.js`, `anim.js`, `page.html` | Browser interface and renderer |

@@ -16,7 +16,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #res .low b{color:var(--blood)}
 #clock{top:6px;right:max(8px,env(safe-area-inset-right,0px));flex-direction:column;align-items:flex-end;gap:3px}
 #clock .status{background:var(--panel);border-radius:4px;padding:3px 9px;display:flex;gap:9px;align-items:baseline;font-size:12px}
-#phase,#siege{color:var(--mute);font-variant-numeric:tabular-nums}
+#phase,#siege,#sky{color:var(--mute);font-variant-numeric:tabular-nums}
 .danger{color:var(--blood)!important;font-weight:700}
 button,select{font:inherit;color:var(--paper);background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:40px;padding:4px 10px;cursor:pointer;touch-action:manipulation}
 button:active{background:#33413a}
@@ -25,6 +25,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--hazard);outlin
 button[aria-pressed=true]{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700}
 button[aria-pressed=true] span{color:var(--ink)}
 button span{display:block;font-size:12px;color:var(--mute)}
+#bTrade:not([hidden]){border-color:var(--hazard);color:var(--hazard)}
 #cmd{bottom:8px;left:max(8px,env(safe-area-inset-left,0px));gap:4px}
 #cmd button{min-height:44px;font-weight:700;padding:4px 9px}
 #turn{bottom:8px;right:max(8px,env(safe-area-inset-right,0px));gap:4px}
@@ -79,7 +80,7 @@ button.danger{color:var(--blood)}
     <div><small>People</small><b id="r_pop">0</b></div>
   </div>
   <div class="bar" id="clock">
-    <div class="status"><span id="day">Day 1</span><span id="phase"></span><span id="siege"></span></div>
+    <div class="status"><span id="day">Day 1</span><span id="sky"></span><span id="phase"></span><span id="siege"></span></div>
     <div class="bar" style="position:static;gap:3px">
       <button data-speed="0" aria-pressed="false">Pause</button><button data-speed="1" aria-pressed="true">1×</button><button data-speed="3" aria-pressed="false">3×</button>
     </div>
@@ -89,10 +90,11 @@ button.danger{color:var(--blood)}
   <div class="drawer" id="researchPanel" hidden><h2>Research</h2><div id="research"></div></div>
   <div class="drawer" id="tripPanel" hidden><h2>Expeditions</h2><div id="trips"></div></div>
   <div class="drawer" id="statsPanel" hidden><h2>Settlement</h2><div id="stats"></div></div>
-  <div class="drawer" id="menuPanel" hidden><h2>Menu</h2><p>The camp saves itself in this browser every 10 seconds.</p><button id="bSave">Save now</button><button id="bNew">Start a new camp</button></div>
+  <div class="drawer" id="tradePanel" hidden><h2>Caravan</h2><div id="trade"></div></div>
+  <div class="drawer" id="menuPanel" hidden><h2>Menu</h2><p>The camp saves itself in this browser every 10 seconds.</p><button id="bAuto" aria-pressed="true">Clear stumps automatically</button><button id="bSave">Save now</button><button id="bNew">Start a new camp</button></div>
   <div class="drawer" id="info" hidden></div>
   <div id="buildPanel" hidden><div id="buildList"></div><div id="buildTabs"></div></div>
-  <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bMenu">Menu</button></div>
+  <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bMenu">Menu</button><button id="bTrade" hidden>Trade</button></div>
   <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
   <div id="placeNote" role="status" hidden></div>
   <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bDone">Done</button></div>

@@ -16,6 +16,8 @@ function defender(g) {
   const order = ['stonework', 'electricity', 'metalwork', 'rifles', 'turrets', 'medicine'];
   return q => {
     const next = order.find(t => !q.tech[t]); if (next) q.startResearch(next);
+    // replace lost beds
+    if (q.beds() < q.units.length && !q.buildings.some(b => !b.done && b.type === 'tent')) put(q, 'tent', 16, 16);
     if (q.day >= 2 && stage === 0) { stage = 1; put(q, 'tower', 20, 14); put(q, 'workshop', 15, 20); put(q, 'tent', 16, 14); }
     if (q.day >= 4 && stage === 1) { stage = 2; put(q, 'tower', 14, 20); put(q, 'tower', 25, 17); put(q, 'farm', 20, 22); put(q, 'farm', 21, 22); const u = q.units.find(u => u.job === 'worker' || u.job === 'builder'); if (u) q.setJob(u, 'guard'); }
   };

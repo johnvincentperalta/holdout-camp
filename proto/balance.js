@@ -51,6 +51,19 @@ for (const s in now) {
     md += `| ${k} | ${now[s][k]} | ${diff > 0 ? '+' + diff : diff === 0 ? '·' : diff} |\n`;
   }
 }
+/* long games: does the valley keep supplying the camp? */
+const LONG = 60, LSEEDS = 8, long = [];
+for (let seed = 1; seed <= LSEEDS; seed++) {
+  const g = new S.Game(seed), act = STRATEGIES.defender(g), out = {}; let day = 1, peak = 0;
+  while (!g.over && g.day <= LONG) {
+    g.step(.1); act(g); g.events.length = 0;
+    if (g.day !== day) { day = g.day; peak = Math.max(peak, g.units.length); for (const r of ['wood', 'food', 'water']) if (!out[r] && g.res[r] < 1) out[r] = day; }
+  }
+  long.push({ days: Math.min(g.day, LONG), peak, out, trees: g.nodes.filter(n => n.type === 'tree' && !n.stump).length, rock: g.nodes.filter(n => n.type === 'rock').length });
+}
+md += `\n### Long game (${LONG} days, ${LSEEDS} games, defending player)\n\n| Measure | Now |\n|---|---:|\n| Camps still standing | ${long.filter(x => x.days >= LONG).length} of ${LSEEDS} |\n| Days survived (median) | ${median(long.map(x => x.days))} |\n| Most people at once (median) | ${median(long.map(x => x.peak))} |\n`;
+for (const r of ['wood', 'food', 'water']) md += `| Games where ${r} ran out | ${long.filter(x => x.out[r]).length} |\n`;
+md += `| Trees left at the end (median) | ${median(long.map(x => x.trees))} |\n| Rock outcrops left (median) | ${median(long.map(x => x.rock))} |\n`;
 console.log(md + `\nRan in ${Math.round((Date.now() - started) / 1000)}s`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
 if (process.argv.includes('--save')) { fs.writeFileSync(BASE, JSON.stringify(now, null, 1) + '\n'); console.log('baseline saved'); }
