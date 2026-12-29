@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 python3 source/build.py out
 python3 source/characters.py characters_out
 node proto/test.js
+node proto/balance.js
 python3 proto/build.py
 python3 proto/browser_test.py
 echo "ALL BUILDS AND TESTS PASSED"
