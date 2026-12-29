@@ -41,7 +41,7 @@ with sync_playwright() as p:
     assert soldiers() == n0-1, 'slow tap lost'; pg.tap('[data-job=soldier][data-shift="1"]')
     pg.select_option('#people select >> nth=2', 'engineer'); assert ev('game.units[2].job') == 'engineer'
     shot('people'); pg.tap('#bPeople')
-    pg.tap('#bResearch'); pg.tap('[data-tech=territory2]'); assert ev('game.research.id') == 'territory2'; shot('research'); pg.tap('#bResearch')
+    ev('game.res.wood=100'); pg.tap('#bResearch'); pg.wait_for_timeout(400); pg.tap('[data-tech=territory2]'); assert ev('game.research.id') == 'territory2'; shot('research'); pg.tap('#bResearch')
     pg.tap('#bTrips'); pg.tap('[data-squad="-1"]'); shot('trips'); pg.tap('[data-trip=town]'); assert ev('!!game.expedition'), 'expedition'
     pg.tap('#bTrips')
 

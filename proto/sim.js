@@ -408,7 +408,7 @@ class Game {
         }
       }
       for (const s of sites) for (const r in this.plan(s).cost) if (r !== 'parts' && this.need(s, r) > 0) { const g = this.gatherTask(u, r); if (g) return g; }
-      const damaged = b => b.done && b.hp < DEFS[b.type].hp * (b.priority ? 1 : .85) && !(b.avoid > this.time) && !this.claimed(u, b);
+      const damaged = b => b.done && b.hp < DEFS[b.type].hp * (b.priority ? 1 : .95) && !(b.avoid > this.time) && !this.claimed(u, b);
       const hurt = this.nearest(this.buildings, u, b => b.priority && damaged(b)) || this.nearest(this.buildings, u, damaged);
       if (hurt && this.res.wood > 0) return { type: 'repair', target: hurt, spent: 0 };
     }
