@@ -7,6 +7,7 @@ from lowpoly import *
 from environment import A
 from basebuilding import B
 from survival import S
+from extras import X
 
 COLORS, MODELS = [list(rgb(i)) for i in range(len(NAMES))], {}
 def color(hexa):
@@ -21,7 +22,7 @@ def pack(name, mesh, joints=None):
     MODELS[name] = base64.b64encode(rec.tobytes()).decode()
 
 assets = {}
-for f in A+B+S:
+for f in A+B+S+X:
     a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
 src = open(os.path.join(HERE,'app.js')).read()
 wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}

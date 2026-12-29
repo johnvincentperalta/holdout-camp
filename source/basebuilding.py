@@ -21,13 +21,15 @@ def wallcol(h=WALL_H, t=.24): return lambda: [box(G,h,t,'wood')]
 
 # ---------- wooden walls ----------
 def palisade(r, lod, L=G):
-    m = Mesh(); n = 8 if L == G else max(2,int(round(L/.25)))
+    """Round logs standing shoulder to shoulder, sharpened, tied with two bands."""
+    m = Mesh(); n = 7 if L == G else max(2,int(round(L/.29)))
+    sides = 8 if not lod else 5
     for i in range(n):
-        x = -L/2+L*(i+.5)/n; h = WALL_H-.3+r.uniform(-.04,.04); w = L/n*.54
-        c = 'wood' if i%3 else 'wood_l'
-        m += cyl(w,h,c,n=6 if not lod else 4,x=x) + cyl(w,.34,'cut',0,n=6 if not lod else 4,x=x,y=h)
-    for y in (.5,1.6):
-        m += box(L,.14,.08,'wood_d',y=y,z=.15) + box(L,.14,.08,'wood_d',y=y,z=-.15)
+        x = -L/2+L*(i+.5)/n; h = WALL_H-.38+r.uniform(-.09,.07); w = L/n*.53
+        c = ['wood','wood_d','wood','wood_l'][(i*3+1)%4]
+        m += cyl(w,h,c,w*.96,n=sides,x=x) + cyl(w*.96,.42,'cut',0,n=sides,x=x,y=h)
+    for y in (.45,1.45):
+        m += box(L,.09,.06,'bark_d',y=y,z=.155) + box(L,.09,.06,'bark_d',y=y,z=-.155)
     return m
 def planks(r, lod, style, L=G, H=WALL_H):
     m = Mesh(); n = 3 if lod else 7
@@ -70,7 +72,11 @@ def wooden_leaf(r, lod, w, h, window=False):
     for y in (.2,h-.34): m += box(w*.94,.13,.04,'metal_d',x=w*.47,y=y,z=.055)
     if window:
         for x in (w*.2,w*.5,w*.8): m += box(.05,.55,.11,'metal_d',x=x,y=1.33)
-    m += cyl(.09,.04,'metal_d',n=8).rot(x=90).move(w*.82,1.05,.05)
+    cx,cy = w*.82,1.05
+    m += cyl(.05,.05,'metal_d',n=8).rot(x=90).move(cx,cy+.11,.05)
+    for k in range(8):      # iron ring handle
+        a0,a1 = k*math.pi/4,(k+1)*math.pi/4
+        m += beam([cx+.11*math.sin(a0),cy+.11*math.cos(a0),.09],[cx+.11*math.sin(a1),cy+.11*math.cos(a1),.09],.022,'black')
     return m
 def single_door(window):
     def f(r,l):
@@ -262,6 +268,11 @@ def tower(tier):
         R = W/2+.45
         apex = [0,deck+2.75,0]; cs = [[-R,deck+1.9,-R],[-R,deck+1.9,R],[R,deck+1.9,R],[R,deck+1.9,-R]]
         m += hull(cs+[apex],roof[0]) + box(2*R,.08,2*R,roof[1],y=deck+1.84)
+        for c_ in cs: m += beam(c_,apex,.05,roof[1])
+        if not l:           # shingle courses
+            for f_ in (.33,.66):
+                q = [[p[0]*(1-f_),p[1]+(apex[1]-p[1])*f_,p[2]*(1-f_)] for p in cs]
+                for k in range(4): m += beam(q[k],q[(k+1)%4],.03,roof[1])
         for x in (-.28,.28): m += beam([x,0,W/2+.45],[x,deck,W/2+.1],.045,c2)
         for i in range(1,int(deck/.32)):
             t = i*.32/deck; z = W/2+.45-.35*t

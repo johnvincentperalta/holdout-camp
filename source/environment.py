@@ -17,40 +17,43 @@ def trunk(r0, h): return lambda: [cyl(r0,h,'bark',n=6)]
 
 # ---------- trees ----------
 def conifer(r, lod, H, R, tiers, c1, c2, droop):
+    """Stacked, clearly separated cones with a scalloped skirt, as on the reference sheet."""
     n = 9 if not lod else 6
-    m = cyl(R*.2, H*.3, 'bark', R*.14, n=6 if not lod else 4)
+    m = cyl(R*.2, H*.3, 'bark', R*.13, n=7 if not lod else 4)
+    base, span = H*.22, H*.78
     for i in range(tiers):
-        t = i/tiers
-        y = H*.25 + H*.56*t; rad = R*(1-.68*t); hh = H*(.82-.62*t)/tiers*1.75
-        if i == tiers-1: hh = H-y
+        y = base + span*i/(tiers+.6)
+        rad = R*(1-.62*i/max(1,tiers-1))
+        top = H if i == tiers-1 else y + span/(tiers+.6)*1.75
+        turn = i*.41
         rim = []
         for k in range(n*2):
-            a = math.pi*k/n + i*.7
-            rr = rad*(1 if k%2 == 0 else .74)*r.uniform(.94,1.05)
-            rim.append([rr*math.cos(a), y-(droop*rad if k%2 == 0 else 0), rr*math.sin(a)])
-        apex, under = [0,y+hh,0], [0,y+hh*.12,0]
+            a = math.pi*k/n + turn
+            rr = rad*(1 if k%2 == 0 else .83)*r.uniform(.97,1.03)
+            rim.append([rr*math.cos(a), y-(droop*rad if k%2 == 0 else -droop*rad*.25), rr*math.sin(a)])
+        apex, under = [0,top,0], [0,y+(top-y)*.2,0]
         for k in range(len(rim)):
             p,q = rim[k], rim[(k+1)%len(rim)]
-            m += Mesh([[apex,q,p]], [col(c1 if k%4 < 2 else c2)]) + Mesh([[under,p,q]], [col(c2)])
+            m += Mesh([[apex,q,p]], [col(c1 if (k//2)%2 == 0 else c2)]) + Mesh([[under,p,q]], [col(c2)])
     return m
 
-for nm,H,R,t in [('A',5.2,1.6,5),('B',4.2,1.3,4),('C',3.3,1.0,4),('D',2.4,.75,3)]:
+for nm,H,R,t in [('A',5.2,1.75,4),('B',4.2,1.45,4),('C',3.3,1.15,3),('D',2.4,.85,3)]:
     asset(f'SM_Tree_Pine_{nm}','Trees/Pine',trunk(R*.22,H*.5))(lambda r,l,H=H,R=R,t=t: conifer(r,l,H,R,t,'pine','leaf_d',.16))
-for nm,H,R,t in [('A',6.0,1.35,7),('B',4.6,1.05,6),('C',3.0,.75,5)]:
+for nm,H,R,t in [('A',6.0,1.45,6),('B',4.6,1.15,5),('C',3.0,.85,4)]:
     asset(f'SM_Tree_Spruce_{nm}','Trees/Spruce',trunk(R*.22,H*.5))(lambda r,l,H=H,R=R,t=t: conifer(r,l,H,R,t,'spruce','spruce_d',.3))
 
-def oak(r, lod, s):
+def oak(r, lod, s, bark='bark'):
     n = 7 if not lod else 5
-    m = beam([0,0,0],[0,1.7,0],.34,'bark',.2,n)
+    m = beam([0,0,0],[0,1.7,0],.34,bark,.2,n)
     for a in range(5):
         an = a*1.26
-        m += beam([0,.35,0],[.55*math.cos(an),0,.55*math.sin(an)],.14,'bark',.04,4)
+        m += beam([0,.35,0],[.55*math.cos(an),0,.55*math.sin(an)],.14,bark,.04,4)
     for p in [(-.9,2.6,0),(.95,2.5,.1),(.1,2.4,-.8)]:
-        m += beam([0,1.4,0],p,.14,'bark',.07,5)
+        m += beam([0,1.4,0],p,.14,bark,.07,5)
     for x,y,z,rr,c in [(0,3.5,0,1.15,'leaf'),(-1.15,2.9,.1,.85,'leaf_d'),(1.2,2.85,0,.85,'leaf'),(.15,2.85,.95,.8,'leaf_l'),(-.1,2.95,-.95,.8,'leaf_d'),(.7,3.75,.3,.7,'leaf_l'),(-.75,3.7,-.2,.72,'leaf')]:
         m += blob(rr,c,r,x,y,z,sub=0 if lod else 1,jit=.08)
     return m.scale(s)
-asset('SM_Tree_Oak_A','Trees/Oak',trunk(.35,2.2))(lambda r,l: oak(r,l,1.15))
+asset('SM_Tree_Oak_A','Trees/Oak',trunk(.35,2.2))(lambda r,l: oak(r,l,1.15,'bark_l'))
 asset('SM_Tree_Oak_B','Trees/Oak',trunk(.27,1.7))(lambda r,l: oak(r,l,.82))
 @asset('SM_Tree_Sapling_A','Trees/Oak','none')
 def _(r,l):
