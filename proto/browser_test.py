@@ -58,6 +58,14 @@ with sync_playwright() as p:
       })()''')
     ev('app.step(20)'); ev('app.view.cam.zoom=19'); shot('camp')
     pg.tap('#bStats'); shot('stats'); pg.tap('#bStats')
+    # camp buildings, animals, orders and visitors
+    ev('''(()=>{const g=game; const put=(t,i,j)=>{for(let r=0;r<10;r++)for(let y=j-r;y<=j+r;y++)for(let x=i-r;x<=i+r;x++){if(g.canPlace(t,x,y,0))return g.add(t,x,y,0,true)}};
+      ['rainbarrel','composter','smokehouse','cellar','coop','goatpen','beehive','herbs','outhouse','washstand','bench','school','flag','stall','woodshed','memorial','bell','scarecrow','kennel','dummy','lantern','windmill'].forEach((t,n)=>put(t,13+(n%8)*2,14+Math.floor(n/8)*3));
+      g.add('trench',12,31,0,true); g.addZombie('wolf',-6,16); g.addZombie('screamer',-3,16); g.stranger={job:'medic',skill:90,sick:false}; g.crows.push({at:g.has('farm').id,x:g.has('farm').x,z:g.has('farm').z,t:14});})()''')
+    ev('app.step(1)'); ev('app.view.cam.zoom=15'); shot('farmyard')
+    pg.tap('#bBuild'); pg.tap('[data-cat="Food & water"]'); shot('food_menu'); pg.tap('#bBuild')
+    pg.tap('#bOrders'); pg.tap('[data-act=cover]'); assert ev('game.cover'), 'take cover'; shot('orders'); pg.tap('[data-act=cover]'); pg.tap('#bOrders')
+    n = ev('game.units.length'); pg.tap('#bVisit'); pg.tap('[data-act=welcome]'); assert ev('game.units.length') == n + 1, 'visitor'
 
     # move a building by touch
     ev("window.__t=game.buildings.find(b=>b.type==='tent')")

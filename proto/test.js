@@ -117,6 +117,26 @@ g.trader = { give: { wood: 30 }, get: { meds: 6 } }; g.res.wood = 40; const meds
 const calm = g.waveSize(10); g.noise = 150; assert(g.waveSize(10) > calm, 'noise');
 // an old save still loads
 const old = JSON.parse(new Game(3).save()); old.v = 2; for (const k of ['weather', 'paths', 'graves', 'bodies']) delete old[k]; old.units.forEach(u => { delete u.morale; delete u.skill; }); g = new Game(0, old); run(g, 30);
+// ---------- camp buildings and further rules ----------
+g = clean(20); Object.assign(g.res, { wood: 150, stone: 150, metal: 150, parts: 40, food: 80, water: 60, fuel: 20, meds: 0 }); for (const k in TECH) g.tech[k] = true; g.tech.territory3 = true;
+const extra = ['rainbarrel', 'composter', 'smokehouse', 'cellar', 'coop', 'goatpen', 'beehive', 'herbs', 'outhouse', 'washstand', 'bench', 'school', 'flag', 'stall', 'woodshed', 'memorial', 'bell', 'scarecrow', 'kennel', 'dummy', 'lantern', 'trench', 'windmill'];
+extra.forEach((k, n) => { const b = put(g, k, 9 + (n % 6) * 4, 9 + Math.floor(n / 6) * 6); assert(b, 'place ' + k); b.done = true; });
+const pond = g.nodes.find(n => n.type === 'water'); assert(g.placeError('dock', 2, 2, 0), 'dock needs water');
+assert(put(g, 'dock', pond.i, pond.j) , 'dock beside water'); g.has('dock') || (g.buildings[g.buildings.length - 1].done = true);
+g.weather = 'rain'; const w0 = g.res.water; run(g, 12); assert(g.res.water > w0, 'barrel');
+assert(g.power.supply >= 4, 'windmill'); assert(g.dogs.length === 1, 'dog');
+assert(g.keepFactor() < .4 && g.woodFactor() < 1 && g.traderEvery() === 2 && g.hygiene() < .5, 'building effects');
+nextDawn(g); assert(g.res.meds > 0, 'herbs');
+g.setJob(g.units[0], 'hunter'); g.deer.length = 0; g.res.food = 10; const tasks = new Set(); run(g, 90, q => q.units.forEach(u => u.task && tasks.add(u.task.type))); assert(tasks.has('fish'), 'no fishing ' + [...tasks]);
+// crops, visitors, orders, wolves, screamers, bleeding, dogs, jobs
+g = clean(21); const bed = g.has('farm'); assert(g.cropYield(bed) === 1); g.nextCrop(bed); assert(g.cropYield(bed) > 1 && g.cropGrowth(bed) < 1, 'corn');
+g.stranger = { job: 'soldier', skill: 100, sick: true }; const n1 = g.units.length; assert(g.welcome(true) && g.units.length === n1 + 1 && g.units[n1].sick > 0, 'visitor');
+g.cover = true; run(g, 20); assert(g.units.filter(u => u.job !== 'guard' && u.job !== 'soldier').some(u => u.inside), 'take cover'); g.cover = false;
+g = clean(22); g.day = 14; g.time = 13 * S.DAY + 10; for (let k = 0; k < 12 && !g.zombies.some(z => z.type === 'wolf'); k++) g.nightFalls(); assert(g.zombies.some(z => z.type === 'wolf'), 'wolves');
+g = clean(23); const sc = g.addZombie('screamer', g.units[0].x + 3, g.units[0].z); const t0 = g.toSpawn; g.updateZombie(sc, .1); assert(g.toSpawn === t0 + 3, 'scream');
+g = clean(24); g.units.length = 1; g.res.meds = 0; g.units[0].bleed = 60; const h0 = g.units[0].hp = 90; run(g, 10); assert(g.units[0].hp < h0 && g.units[0].bleed < 60, 'bleeding');
+g = clean(25); g.autoJobs = true; g.res.food = 0; const f0 = g.units.filter(u => u.job === 'farmer').length; g.balanceJobs(); assert(g.units.filter(u => u.job === 'farmer').length === f0 + 1, 'auto jobs');
+g.say('note', ''); assert(g.log.some(e => e.text === 'note'), 'chronicle'); run(new Game(0, g.save()), 20);
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

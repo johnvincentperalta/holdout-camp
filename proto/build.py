@@ -8,6 +8,7 @@ from environment import A
 from basebuilding import B
 from survival import S
 from extras import X
+from realism import R
 
 COLORS, MODELS = [list(rgb(i)) for i in range(len(NAMES))], {}
 def color(hexa):
@@ -22,12 +23,14 @@ def pack(name, mesh, joints=None):
     MODELS[name] = base64.b64encode(rec.tobytes()).decode()
 
 assets = {}
-for f in A+B+S+X:
+for f in A+B+S+X+R:
     a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
 src = open(os.path.join(HERE,'app.js')).read()
 wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}
 for n in sorted(wanted): pack(n, assets[n].total())
 
+blades = next(a for a in (f(0) for f in R) if a.name == 'SM_WindmillBlades_A')
+pack('SM_WindmillBlades_A', blades.total())   # not grounded: it turns about its hub
 gate = assets['SM_Gate_Wood_Double_A']
 pack('gate_frame', gate.mesh)
 for (pn, m, p, _), key in zip(gate.parts, ('gate_L','gate_R')): pack(key, m)
@@ -69,7 +72,7 @@ assert not missing, missing
 page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
-for f in ('sim.js','life.js','view.js','anim.js','app.js'):
+for f in ('sim.js','life.js','camp.js','view.js','anim.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'
 open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')

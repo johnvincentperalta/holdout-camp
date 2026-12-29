@@ -206,13 +206,14 @@ P.lifeDawn = function () {
   // fields rest overnight
   for (const b of this.buildings) if (DEFS[b.type].farm) b.soil = Math.min(1, b.soil + (b.stage === 0 ? .2 : .07) + (this.weather === 'rain' ? .05 : 0));
   // food spoils
-  const keep = this.has('warehouse') ? .5 : 1, rot = { Spring: .08, Summer: .13, Autumn: .07, Winter: .02 }[season] * keep;
+  const keep = this.keepFactor(), rot = { Spring: .08, Summer: .13, Autumn: .07, Winter: .02 }[season] * keep;
   const lost = Math.floor(Math.max(0, this.res.food - 50) * rot), meals = Math.floor(Math.max(0, this.res.meals - 12) * .3 * keep);
   this.res.food -= lost; this.res.meals -= meals;
-  if (lost + meals > 4) this.say((lost + meals) + ' food spoiled overnight.' + (keep === 1 ? ' A warehouse keeps it longer.' : ''), 'warn');
+
+  if (lost + meals > 4) this.say((lost + meals) + ' food spoiled overnight.' + (keep === 1 ? ' A warehouse or smokehouse keeps it longer.' : ''), 'warn');
   // warmth
   if (this.cold()) {
-    const wood = Math.ceil(this.units.length * .7) + 1;
+    const wood = Math.ceil((this.units.length * .7 + 1) * this.woodFactor());
     if (this.res.wood >= wood) { this.res.wood -= wood; this.say(wood + ' wood burned to keep warm.'); }
     else {
       this.res.wood = 0; this.say('No firewood. A freezing night.', 'bad');
@@ -243,7 +244,8 @@ P.lifeDawn = function () {
   if (this.deer.length < 2 && season !== 'Winter' && this.rand() < .5) this.spawnDeer();
   this.peopleDawn();
   // caravans
-  this.trader = this.day % 3 === 0 ? Object.assign({}, this.pick(TRADES)) : null;
+  this.trader = this.day % this.traderEvery() === 0 ? JSON.parse(JSON.stringify(this.pick(TRADES))) : null;
+  if (this.trader && this.has('stall')) for (const r in this.trader.get) this.trader.get[r] = Math.round(this.trader.get[r] * 1.4);
   if (this.trader) this.say('A trading caravan has arrived. Tap Trade to see the offer.', 'good');
 };
 P.roomForTree = function (i, j) {

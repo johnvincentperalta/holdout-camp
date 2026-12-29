@@ -25,7 +25,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--hazard);outlin
 button[aria-pressed=true]{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700}
 button[aria-pressed=true] span{color:var(--ink)}
 button span{display:block;font-size:12px;color:var(--mute)}
-#bTrade:not([hidden]){border-color:var(--hazard);color:var(--hazard)}
+#bTrade:not([hidden]),#bVisit:not([hidden]){border-color:var(--hazard);color:var(--hazard)}
 #cmd{bottom:8px;left:max(8px,env(safe-area-inset-left,0px));gap:4px}
 #cmd button{min-height:44px;font-weight:700;padding:4px 9px}
 #turn{bottom:8px;right:max(8px,env(safe-area-inset-right,0px));gap:4px}
@@ -41,7 +41,7 @@ button span{display:block;font-size:12px;color:var(--mute)}
 #info{bottom:auto;max-height:calc(100% - 158px)}
 .drawer h2{margin:0 0 4px;font:700 20px 'Barlow Condensed','Barlow',system-ui,sans-serif}
 .drawer p{margin:6px 0;color:var(--mute)}
-#info button,#info select,#research button,#trips>button,#menuPanel button{display:block;width:100%;margin-top:5px;text-align:left}
+#info button,#info select,#research button,#trips>button,#orders button,#visit button,#menuPanel button{display:block;width:100%;margin-top:5px;text-align:left}
 #research button.have{opacity:.8;border-color:var(--leaf)}
 button.danger{color:var(--blood)}
 .jobrow{display:grid;grid-template-columns:1fr 40px 28px 40px;gap:4px;align-items:center;margin-bottom:3px;text-align:center}
@@ -91,10 +91,12 @@ button.danger{color:var(--blood)}
   <div class="drawer" id="tripPanel" hidden><h2>Expeditions</h2><div id="trips"></div></div>
   <div class="drawer" id="statsPanel" hidden><h2>Settlement</h2><div id="stats"></div></div>
   <div class="drawer" id="tradePanel" hidden><h2>Caravan</h2><div id="trade"></div></div>
+  <div class="drawer" id="ordersPanel" hidden><h2>Orders</h2><div id="orders"></div></div>
+  <div class="drawer" id="visitPanel" hidden><h2>At the gate</h2><div id="visit"></div></div>
   <div class="drawer" id="menuPanel" hidden><h2>Menu</h2><p>The camp saves itself in this browser every 10 seconds.</p><button id="bAuto" aria-pressed="true">Clear stumps automatically</button><button id="bSave">Save now</button><button id="bNew">Start a new camp</button></div>
   <div class="drawer" id="info" hidden></div>
   <div id="buildPanel" hidden><div id="buildList"></div><div id="buildTabs"></div></div>
-  <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bMenu">Menu</button><button id="bTrade" hidden>Trade</button></div>
+  <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bOrders">Orders</button><button id="bMenu">Menu</button><button id="bTrade" hidden>Trade</button><button id="bVisit" hidden>Visitor</button></div>
   <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
   <div id="placeNote" role="status" hidden></div>
   <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bDone">Done</button></div>
