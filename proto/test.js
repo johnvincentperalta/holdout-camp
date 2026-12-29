@@ -61,6 +61,25 @@ for (const seed of [1, 7, 11]) {
   console.log('player seed', seed, 'day', g.day, 'over', g.over, 'people', g.units.length, 'lost', g.lost, 'kills', g.kills, 'tech', Object.keys(g.tech).join(','));
   assert(g.day >= 10 && g.units.length >= 4, 'a defended camp should survive two sieges');
 }
+// movement: walls stop walking and blows, paths are straightened
+g = new Game(7); g.zombies.length = 0;
+for (let i = 17; i <= 22; i++) g.add('wall', i, 24, 0, true);
+const [wx, wz] = [S.center(19, 24).x, S.center(19, 24).z];
+assert(!g.clear(wx, wz - 3, wx, wz + 3) && !g.reach({ x: wx, z: wz - 1.2 }, { x: wx, z: wz + 1.2 }), 'wall should block');
+const walker = g.units[0], goal = g.cellTarget(wx, wz + 6); g.drop(walker);
+let inside = 0; for (let k = 0; k < 300; k++) { if (g.goTo(walker, goal, .1) === 'there') break; g.time += .1; if (!g.freeAt(walker.x, walker.z)) inside++; }
+assert(!inside, 'walked through a wall'); assert(walker.z > wz, 'did not get round the wall');
+const a1 = g.units[1], a2 = g.units[2]; a1.x = a2.x = 0; a1.z = a2.z = 6; a1.anim = a2.anim = 'idle'; for (let k = 0; k < 20; k++) g.separate(.1);
+assert(Math.hypot(a1.x - a2.x, a1.z - a2.z) > .5, 'units still stacked');
+// the new buildings do their jobs
+g = new Game(5); Object.assign(g.res, { wood: 150, stone: 150, metal: 120, parts: 30, food: 100, water: 0 }); for (const k in TECH) g.tech[k] = true;
+for (const [k, i, j] of [['watertower', 23, 18], ['sawmill', 15, 20], ['forge', 15, 23], ['radio', 24, 23], ['post', 20, 25], ['barricade', 18, 25], ['wire', 22, 25]]) assert(put(g, k, i, j), 'place ' + k);
+run(g, 300); for (const k of ['watertower', 'sawmill', 'forge', 'radio', 'post']) assert(done(g, k), k + ' not built'); assert(g.res.water > 0, 'no water drawn');
+// building tools: lines, quotes, refunds, upgrade all
+g = new Game(6); g.nodes.slice().forEach(n => g.remove(n)); const cells = g.runCells([14, 12], [18, 14]); assert(cells.length === 7 && cells[0].join() === '14,12' && cells[6].join() === '18,14', 'line cells');
+assert(g.placeRun('wall', cells, 0) === 7, 'line placed'); assert(g.quote('wall', 7).cost.wood === 28, 'quote');
+g.buildings.filter(b => b.type === 'wall').forEach(b => { b.done = true; }); g.tech.stonework = true;
+assert(g.refundOf(g.has('wall')).wood === 2, 'refund'); assert(g.upgradeAll('wall') === 7, 'upgrade all');
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

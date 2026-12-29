@@ -24,4 +24,4 @@ From a finished run, download `holdout-camp` (the game, open the HTML file in a 
 Generated files (`out/`, `characters_out/`, `proto/holdout.html`) are not committed.
 
 ## Not done yet
-Sound, tutorial, balance tuning, real-phone testing, engine import, native Android and iOS builds.
+Sound, tutorial, further balance tuning, real-phone testing, engine import, native Android and iOS builds.

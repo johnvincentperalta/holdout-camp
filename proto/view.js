@@ -113,7 +113,7 @@ class View {
       this.bound = m;
     }
     const k = o.scale || 1, c = Math.cos(yaw) * k, s = Math.sin(yaw) * k;
-    gl.uniformMatrix4fv(this.u.model, false, [c, 0, -s, 0, 0, k, 0, 0, s, 0, c, 0, x, y, z, 1]);
+    gl.uniformMatrix4fv(this.u.model, false, [c, 0, -s, 0, 0, k * (o.sy || 1), 0, 0, s, 0, c, 0, x, y, z, 1]);
     gl.uniform1f(this.u.skinned, o.bones ? 1 : 0);
     if (o.bones) gl.uniformMatrix4fv(this.u['bones[0]'], false, o.bones);
     gl.uniform4fv(this.u.tint, o.tint || [0, 0, 0, 0]);

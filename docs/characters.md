@@ -1,6 +1,6 @@
 # CharacterPack
 
-22 rigged characters (16 survivors, 6 zombies), each with a LOD1, plus 4 hand tools.
+39 rigged characters (27 survivors, 12 zombies), each with a LOD1, plus 4 hand tools.
 
 - One 17-bone skeleton for everyone, bind pose is a T-pose. Metres, Y up, facing +Z.
 - Rigid skinning (one bone per vertex).

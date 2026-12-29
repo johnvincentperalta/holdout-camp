@@ -18,6 +18,14 @@ with sync_playwright() as p:
     count = lambda: ev('game.buildings.length')
     shot = lambda n: (pg.wait_for_timeout(500), pg.screenshot(path=HERE+f'/shot_{n}.png'))
 
+    # drag from the outline to draw a wall line, then place it in one tap
+    pg.tap('#bBuild'); pg.tap('[data-cat=Defence]'); pg.tap('[data-build=wall]')
+    a = ev('app.view.project(...[app.tool.i*2-40+1, 0, app.tool.j*2-40+1])')
+    n0 = count(); pg.mouse.move(a['x'], a['y']); pg.mouse.down(); pg.mouse.move(a['x']+150, a['y']+10, steps=12); pg.mouse.up()
+    run = ev('app.tool.run && app.tool.run.length'); assert run and run > 2, ('no line drawn', run)
+    shot('line'); pg.tap('#bPlace'); assert count() - n0 >= run - 2 and count() > n0 + 1, ('line not placed', count() - n0)
+    pg.tap('#bDone')
+
     before = count()
     pg.tap('#bBuild'); pg.tap('[data-cat=Defence]'); shot('build'); pg.tap('[data-build=tower]'); pg.tap('#bRotate'); pg.tap('#bPlace')
     assert count() == before+1, 'tower not placed by touch'
@@ -28,7 +36,7 @@ with sync_playwright() as p:
     soldiers = lambda: ev("game.units.filter(u=>u.job==='soldier').length")
     pg.tap('[data-job=soldier][data-shift="1"]'); assert soldiers() == 1, 'job +'
     # a slow press while the numbers keep changing must still count
-    n0 = soldiers(); bb = pg.locator('[data-job=soldier][data-shift="-1"]').bounding_box()
+    n0 = soldiers(); pg.wait_for_timeout(300); bb = pg.locator('[data-job=soldier][data-shift="-1"]').bounding_box()
     pg.mouse.move(bb['x']+bb['width']/2, bb['y']+bb['height']/2); pg.mouse.down(); ev('game.units.forEach(u=>u.hunger-=3)'); pg.wait_for_timeout(700); pg.mouse.up()
     assert soldiers() == n0-1, 'slow tap lost'; pg.tap('[data-job=soldier][data-shift="1"]')
     pg.select_option('#people select >> nth=2', 'engineer'); assert ev('game.units[2].job') == 'engineer'
@@ -42,6 +50,9 @@ with sync_playwright() as p:
       Object.assign(g.res,{wood:150,stone:150,metal:150,parts:40,fuel:40,water:60,food:100});
       const put=(t,i,j)=>{for(let r=0;r<8;r++)for(let y=j-r;y<=j+r;y++)for(let x=i-r;x<=i+r;x++){const b=g.add&&g.canPlace(t,x,y,0)&&g.add(t,x,y,0,true);if(b)return b}};
       put('well',23,19);put('kitchen',23,21);put('workshop',16,20);put('lab',16,22);put('medbay',23,24);put('generator',16,19).tank=12;
+      put('watertower',25,21);put('sawmill',13,16);put('forge',16,24);put('radio',25,13);put('post',17,26);put('post',22,26);
+      for(let i=14;i<19;i++){g.add('barricade',i,30,0,true);g.add('wire',i+8,30,0,true)}
+      const site=(t,i,j,p)=>{const b=put(t,i,j); if(b){b.done=false;b.progress=p}}; site('cabin',24,25,8); site('tower',11,25,4);
       put('turret',22,14);put('lamp',17,14);put('solar',13,19);put('greenhouse',13,22);put('cabin3',24,16);put('warehouse',12,12);put('tower2',18,25);
       for(let i=11;i<29;i++){if(i!==19&&i!==20)put('wall',i,28);put('stonewall',i,11)} put('gate',19,28);
       })()''')

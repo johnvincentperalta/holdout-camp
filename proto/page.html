@@ -34,6 +34,7 @@ button span{display:block;font-size:12px;color:var(--mute)}
 #buildList button{flex:0 0 auto;text-align:left;min-width:100px}
 #placeBar{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
 #placeBar button{min-height:46px;min-width:76px;font-weight:700}
+#placeNote{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(520px,80%);background:var(--panel);border-radius:4px;padding:4px 10px;font-size:12px;text-align:center;pointer-events:none}
 #bPlace{background:var(--leaf);color:var(--ink);border-color:var(--leaf)}
 .drawer{position:absolute;top:8px;right:max(8px,env(safe-area-inset-right,0px));bottom:58px;width:min(300px,70%);overflow-y:auto;background:var(--panel);border-radius:6px;padding:10px 12px;z-index:2}
 #info{bottom:auto;max-height:calc(100% - 158px)}
@@ -93,6 +94,7 @@ button.danger{color:var(--blood)}
   <div id="buildPanel" hidden><div id="buildList"></div><div id="buildTabs"></div></div>
   <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bMenu">Menu</button></div>
   <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
+  <div id="placeNote" role="status" hidden></div>
   <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bDone">Done</button></div>
   <div class="screen" id="intro"><div class="card">
     <h1>Holdout Camp</h1>

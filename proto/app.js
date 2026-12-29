@@ -26,8 +26,13 @@ const decor = [];
 /* ---------- buildings and nature ---------- */
 const MODEL = { tent: 'SM_Shelter_Tent_A', cabin: 'SM_Cabin_L1', cabin2: 'SM_Cabin_L2', cabin3: 'SM_Cabin_L3', warehouse: 'SM_Warehouse_A', spikes: 'SM_Spikes_Barricade_B', campfire: 'SM_Campfire_Lit_A',
   tower: 'SM_Watchtower_Wood_L1', tower2: 'SM_Watchtower_Wood_L2', tower3: 'SM_Watchtower_Metal_L3', turret: 'SM_Turret_A', greenhouse: 'SM_Greenhouse_A', well: 'SM_Well_A', kitchen: 'SM_CookPot_A',
-  workshop: 'SM_Workbench_A', lab: 'SM_ResearchDesk_A', medbay: 'SM_Shelter_Tent_Medical_A', generator: 'SM_Generator_A', solar: 'SM_SolarPanel_A', lamp: 'SM_Floodlight_A' };
-const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1 };
+  workshop: 'SM_Workbench_A', lab: 'SM_ResearchDesk_A', medbay: 'SM_Shelter_Tent_Medical_A', generator: 'SM_Generator_A', solar: 'SM_SolarPanel_A', lamp: 'SM_Floodlight_A', barricade: 'SM_Sandbags_Straight_A', wire: 'SM_BarbedWire_A', post: 'SM_Sandbags_Ring_A',
+  watertower: 'SM_WaterTower_A', sawmill: 'SM_Sawmill_A', forge: 'SM_SmithBench_A', radio: 'SM_RadioMast_A' };
+const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1, watertower: 1.35, sawmill: 1.8, forge: 1.15 };
+/* loose props from the reference sheets that dress a finished building */
+const PROPS = { kitchen: [['SM_SpitRoast_A', 0, 1.25, .8]], sawmill: [['SM_PlankPile_A', 0, 1.35, .9]], forge: [['SM_Anvil_A', .6, .8, .9]] };
+/* long, thin pieces that turn to follow the line they are part of */
+const LINES = { barricade: 1, wire: 1 };
 const WALLS = { wall: 'SM_Wall_Wood_Palisade_A', stonewall: 'SM_Wall_Concrete_A', metalwall: 'SM_Wall_Metal_Corrugated_A' };
 const RUINS = { house: 'SM_Ruin_House_A', factory: 'SM_Ruin_Factory_A', bunker: 'SM_Ruin_Bunker_A' };
 function wallAt(i, j) { const e = i >= 0 && j >= 0 && i < N && j < N && G.grid[j * N + i]; return !!e && e.kind === 'building' && DEFS[e.type].wall; }
@@ -41,7 +46,13 @@ function wallPieces(type, i, j, rot) {
 }
 function drawBuilding(type, b, o) {
   const x = b.x, z = b.z, yaw = ROT[b.rot];
-  if (WALLS[type]) { for (const [m, r] of wallPieces(type, b.i, b.j, b.rot)) view.draw(m, x, 0, z, ROT[r], o); }
+  if (LINES[type]) {
+    const same = (i, j) => i >= 0 && j >= 0 && i < N && j < N && G.grid[j * N + i] && G.grid[j * N + i].type === type;
+    const alongX = same(b.i - 1, b.j) || same(b.i + 1, b.j), alongZ = same(b.i, b.j - 1) || same(b.i, b.j + 1);
+    if (alongX) view.draw(MODEL[type], x, 0, z, 0, o);
+    if (alongZ) view.draw(MODEL[type], x, 0, z, ROT[1], o);
+    if (!alongX && !alongZ) view.draw(MODEL[type], x, 0, z, yaw, o);
+  } else if (WALLS[type]) { for (const [m, r] of wallPieces(type, b.i, b.j, b.rot)) view.draw(m, x, 0, z, ROT[r], o); }
   else if (type === 'gate') {
     view.draw('gate_frame', x, 0, z, yaw, o);
     const near = !o.alpha && b.done && G.units.some(u => Math.hypot(u.x - x, u.z - z) < 3) && !G.zombies.some(q => Math.hypot(q.x - x, q.z - z) < 7);
@@ -53,6 +64,16 @@ function drawBuilding(type, b, o) {
   } else if (type === 'farm') view.draw('SM_FarmPlot_Stage' + b.stage + '_' + ['Empty', 'Sprout', 'Growing', 'Ripe'][b.stage], x, 0, z, yaw, o);
   else if (type === 'stores') { view.draw('SM_Crate_A', x - .35, 0, z - .2, .2, o); view.draw('SM_Crate_B', x + .5, 0, z + .3, -.3, o); view.draw('SM_Barrel_Wood_A', x + .45, 0, z - .5, 0, o); }
   else view.draw(MODEL[type], x, 0, z, type === 'turret' && b.yaw !== undefined ? b.yaw : yaw, SCALE[type] ? Object.assign({ scale: SCALE[type] }, o) : o);
+  if (b.done && !o.alpha) for (const [m, dx, dz, k] of PROPS[type] || []) view.draw(m, x + dx, 0, z + dz, 0, { scale: k, tint: o.tint });
+}
+function ring(x, z, r, color) { view.draw('disc', x, .07, z, 0, { scale: r, alpha: .13, tint: color }); }
+/* corner posts and a structure that rises as the work goes in */
+function drawSite(b) {
+  const done = b.progress / DEFS[b.type].work, hw = b.w * CELL / 2 - .15, hd = b.d * CELL / 2 - .15;
+  const h = DEFS[b.type].solid || DEFS[b.type].wall ? 1 : .35;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) view.draw('post', b.x + sx * hw, 0, b.z + sz * hd, 0, { sy: h * (b.w > 1 ? 1.4 : 1) });
+  if (Object.values(b.delivered).some(n => n > 0) && done < .8) view.draw((b.delivered.stone || 0) > (b.delivered.wood || 0) ? 'load_stone' : 'load_wood', b.x, -1.05, b.z + hd - .3, b.id, {});
+  if (done > 0) drawBuilding(b.type, b, { sy: .12 + .88 * done });
 }
 function drawNode(n) {
   if (n.type === 'tree') view.draw(n.amount > 0 ? ['SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_B'][n.variant] : 'SM_Stump_A', n.x, 0, n.z, n.yaw, n.amount > 0 ? { scale: .9 } : {});
@@ -66,10 +87,16 @@ function drawNode(n) {
 
 /* ---------- characters ---------- */
 const HIPS = window.CHARS.hips;
+const OUTFITS = { worker: ['Worker', 'Hoodie', 'Denim'], gatherer: ['Gatherer', 'Masked'], hunter: ['Hunter', 'Camo'], soldier: ['Soldier', 'Military'], engineer: ['Engineer', 'Jumpsuit'] };
+const CROWD = { walker: ['Walker', 'Civilian', 'Nurse', 'Police', 'Hazmat', 'Cone'], infected: ['Infected', 'Mutant'] };
 function charKind(e) {
-  if (e.kind === 'zombie') return 'Z_' + cap1(e.type);
-  const base = 'S_' + cap1(e.job);
-  return FEMALE.has(e.name.split(' ')[0]) && HIPS[base + '_F'] ? base + '_F' : base;
+  if (e.kind === 'zombie') { const l = CROWD[e.type]; return 'Z_' + (l ? l[e.id % l.length] : cap1(e.type)); }
+  const female = FEMALE.has(e.name.split(' ')[0]);
+  let list = OUTFITS[e.job] || [cap1(e.job)];
+  if (female && e.job === 'farmer') list = ['Farmer', 'Cook'];
+  const name = 'S_' + list[e.id % list.length];
+  if (!female) return name === 'S_Cook' ? 'S_Farmer' : name;
+  return HIPS[name + '_F'] ? name + '_F' : name === 'S_Cook' ? name : 'S_' + cap1(e.job) + '_F';
 }
 function clipFor(u) {
   const t = u.task && u.task.type;
@@ -99,7 +126,7 @@ function person(e) {
   else [clip, tool] = clipFor(e);
   if (st.hit > clock && (clip === 'Idle' || clip === 'Aim' || clip === 'Walk')) clip = 'Hit';
   if (clip !== st.clip) { st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
-  const y = e.tower ? (e.tower.type === 'tower' ? 3 : e.tower.type === 'tower2' ? 4 : 4.6) : 0;
+  const y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
   drawChar(st.kind, e.x, y, e.z, e.yaw, clip, clock - st.t0, tool, e.carry && clip === 'Carry' ? e.carry.res : null);
 }
 function drawChar(kind, x, y, z, yaw, clip, time, tool, load) {
@@ -146,7 +173,7 @@ function render() {
   for (const n of G.nodes) drawNode(n);
   for (const b of G.buildings) {
     if (b.done) drawBuilding(b.type, b, { tint: b.hp < DEFS[b.type].hp * .5 || b.broken ? [.35, .1, .05, .35] : undefined, glow: b.type === 'campfire' || b.type === 'lamp' && G.power.on });
-    else view.draw('pad', b.x, .03, b.z, 0, { scale: 1, tint: [.55, .4, .22, 1] });
+    else { view.draw('pad', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.8, tint: [.55, .4, .22, 1] }); drawSite(b); }
   }
   for (const d of G.deer) view.draw('SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * .1 : 0, d.z, d.yaw);
   for (const u of G.units) person(u);
@@ -157,16 +184,21 @@ function render() {
   view.blend(true);
   for (const b of G.buildings) {
     if (b.done) continue;
-    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .45, tint: [.95, .72, .1, 1] }); }
-    drawBuilding(b.type, b, { alpha: .18 + .6 * b.progress / DEFS[b.type].work });
+    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .35, tint: [.95, .72, .1, 1] }); }
+    drawBuilding(b.type, b, { alpha: .22 });
   }
   if (tool) {
     const def = DEFS[tool.type], w = tool.rot % 2 ? def.d : def.w, d = tool.rot % 2 ? def.w : def.d, c = center(tool.i, tool.j, w, d);
-    const ok = G.canPlace(tool.type, tool.i, tool.j, tool.rot, tool.moving);
-    const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
-    for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const p = center(tool.i + i, tool.j + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
-    drawBuilding(tool.type, { ...c, i: tool.i, j: tool.j, rot: tool.rot, stage: 0 }, { alpha: .65, tint });
-  }
+    const cells = tool.run || [[tool.i, tool.j]];
+    for (const [ci, cj] of cells) {
+      const ok = G.canPlace(tool.type, ci, cj, tool.rot, tool.moving), at = tool.run ? center(ci, cj) : c;
+      const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
+      for (let j = 0; j < (tool.run ? 1 : d); j++) for (let i = 0; i < (tool.run ? 1 : w); i++) { const p = center(ci + i, cj + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
+      const turn = tool.run && tool.run.length > 1 ? (cells[0][1] === cells[cells.length - 1][1] ? 0 : 1) : tool.rot;
+      drawBuilding(tool.type, { ...at, i: ci, j: cj, rot: turn, stage: 0 }, { alpha: .65, tint });
+    }
+    if (def.range) ring(c.x, c.z, def.range, [.95, .9, .4, 1]);
+  } else if (sel && !sel.gone && sel.kind === 'building' && DEFS[sel.type].range) ring(sel.x, sel.z, DEFS[sel.type].range, [.95, .9, .4, 1]);
   view.blend(false);
   if (tool) claimEdge();
   labels();
@@ -203,7 +235,7 @@ function labels() {
 const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'menuPanel', 'info'];
 const costText = c => Object.entries(c).map(([r, n]) => n + ' ' + r).join(', ');
 function setTool(type, moving) {
-  if (!type) { tool = null; $('placeBar').hidden = true; return; }
+  if (!type) { tool = null; $('placeBar').hidden = true; $('placeNote').hidden = true; return; }
   const c = view.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), [ci, cj] = cellOf(c.x, c.z);
   tool = { type, rot: moving ? moving.rot : 0, i: moving ? moving.i : ci, j: moving ? moving.j : cj, step: [1, 0], moving };
   // nearest free spot to the middle of the screen
@@ -212,12 +244,31 @@ function setTool(type, moving) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) === r && G.canPlace(type, ci + dx, cj + dy, 0)) { tool.i = ci + dx; tool.j = cj + dy; break search; }
   }
   clamp(); sel = null; show(null); $('placeBar').hidden = false;
-  $('bPlace').textContent = moving ? 'Move here' : 'Place';
+  placeInfo();
 }
+/* the running cost under the cursor */
+function placeInfo() {
+  if (!tool) return;
+  const def = DEFS[tool.type], cells = tool.run || [[tool.i, tool.j]];
+  const n = tool.moving ? 0 : cells.filter(([i, j]) => G.canPlace(tool.type, i, j, tool.rot)).length;
+  const q = G.quote(tool.type, Math.max(1, n));
+  $('bPlace').textContent = tool.moving ? 'Move here' : cells.length > 1 ? 'Place ' + n : 'Place';
+  const why = !tool.run && G.placeError(tool.type, tool.i, tool.j, tool.rot, tool.moving);
+  const text = why ? why : tool.moving ? 'Moving keeps the materials. Half the work has to be redone.'
+    : def.name + ': ' + costText(q.cost) + (Object.keys(q.short).length ? '. Short ' + costText(q.short) + ', builders will fetch it.' : '') + (def.line || def.wall && tool.type !== 'gate' ? (tool.run ? '' : ' · Drag from the outline to draw a line.') : '');
+  const el = $('placeNote'); el.hidden = false; if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('danger', !!why);
+}
+const drawsLines = type => DEFS[type].line || DEFS[type].wall && type !== 'gate';
 const footprint = () => { const def = DEFS[tool.type]; return tool.rot % 2 ? [def.d, def.w] : [def.w, def.d]; };
 function clamp() { const [w, d] = footprint(); tool.i = Math.max(0, Math.min(N - w, tool.i)); tool.j = Math.max(0, Math.min(N - d, tool.j)); }
 function moveGhost(x, z) { const [w, d] = footprint(); tool.i = Math.round((x + N) / CELL - w / 2); tool.j = Math.round((z + N) / CELL - d / 2); clamp(); }
 function confirmPlace() {
+  if (tool.run && tool.run.length > 1) {
+    const cells = tool.run, last = cells[cells.length - 1], n = G.placeRun(tool.type, cells, cells[0][1] === last[1] ? 0 : 1);
+    if (!n) return toast('Nothing fits along that line.', 'warn');
+    tool.run = null; tool.i = last[0]; tool.j = last[1]; return placeInfo();
+  }
   const why = G.placeError(tool.type, tool.i, tool.j, tool.rot, tool.moving);
   if (why) return toast(why, 'warn');
   if (tool.moving) { G.move(tool.moving, tool.i, tool.j, tool.rot); return setTool(null); }
@@ -226,8 +277,9 @@ function confirmPlace() {
     if (tool.last) { const di = Math.sign(tool.i - tool.last[0]), dj = Math.sign(tool.j - tool.last[1]); if (Math.abs(di) + Math.abs(dj) === 1) tool.step = [di, dj]; }
     else tool.step = tool.rot % 2 ? [0, 1] : [1, 0];
     tool.last = [tool.i, tool.j]; tool.i += tool.step[0]; tool.j += tool.step[1]; clamp();
-  } else if (tool.type !== 'farm' && tool.type !== 'spikes') setTool(null);
+  } else if (!DEFS[tool.type].line) return setTool(null);
   else { tool.i += 1; clamp(); }
+  placeInfo();
 }
 function show(panel) {
   for (const id of PANELS) $(id).hidden = id !== panel;
@@ -305,11 +357,13 @@ function infoPanel() {
       if (def.use) h += G.power.on ? '<br>Powered' : '<br>No power';
       if (def.supply) h += `<br>${sel.broken ? 'Broken. Needs an engineer' : 'Fuel ' + Math.ceil(sel.tank) + '/12'}`;
       h += '</p>';
+      if (sel.hp < def.hp - 1) h += `<p class="note">A builder repairs it when no building site is waiting. Costs a little wood.</p><button data-act="priority" aria-pressed="${sel.priority}">${sel.priority ? 'Repair first: on' : 'Repair this first'}</button>`;
     }
     if (site) h += `<button data-act="priority" aria-pressed="${sel.priority}">${sel.priority ? 'Priority: high' : 'Priority: normal'}</button>`;
     if (!site && def.next) { const lock = G.locked(def.next); h += `<button data-act="upgrade" ${lock ? 'disabled' : ''}>Upgrade to ${DEFS[def.next].name}<span>${lock ? 'Research ' + TECH[lock].name : costText(DEFS[def.next].cost)}</span></button>`; }
+    if (!site && def.next && !G.locked(def.next)) { const n = G.upgradable(sel.type).length; if (n > 1) h += `<button data-act="upgradeAll">Upgrade all ${n}</button>`; }
     if (sel.upgrading) h += `<button data-act="cancel">Cancel upgrade</button>`;
-    if (!def.fixed) h += `<button data-act="move">Move or rotate</button><button class="danger" data-act="demolish">${sel.armed ? 'Tap again to remove' : site && !sel.upgrading ? 'Cancel building' : 'Demolish'}</button>`;
+    if (!def.fixed) h += `<button data-act="move">Move or rotate</button><button class="danger" data-act="demolish">${sel.armed ? 'Tap again to remove' : site && !sel.upgrading ? 'Cancel building' : 'Demolish'}<span>Returns ${costText(G.refundOf(sel)) || 'nothing'}</span></button>`;
   }
   setHTML($('info'), h);
 }
@@ -333,6 +387,7 @@ function refresh() {
   if (!$('tripPanel').hidden) tripPanel();
   if (!$('statsPanel').hidden) statsPanel();
   if (!$('info').hidden) infoPanel();
+  placeInfo();
 }
 function toast(text, tone) {
   const el = document.createElement('div'); el.className = 'toast ' + (tone || ''); el.textContent = text;
@@ -375,13 +430,14 @@ document.addEventListener('click', ev => {
     if (d.act === 'attack') G.order = G.order === sel ? null : sel;
     if (d.act === 'priority') sel.priority = !sel.priority;
     if (d.act === 'upgrade') G.upgrade(sel);
+    if (d.act === 'upgradeAll') toast(G.upgradeAll(sel.type) + ' upgrades ordered.', 'good');
     if (d.act === 'cancel') G.cancelUpgrade(sel);
     if (d.act === 'move') return setTool(sel.type, sel);
     if (d.act === 'demolish') { if (sel.armed) { G.demolish(sel); sel = null; return show(null); } sel.armed = true; const s = sel; setTimeout(() => s.armed = false, 3000); }
     return refresh();
   }
   switch (b.id) {
-    case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; clamp(); break;
+    case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; tool.run = null; clamp(); placeInfo(); break;
     case 'bPlace': confirmPlace(); break;
     case 'bDone': setTool(null); break;
     case 'bLeft': view.cam.yaw -= Math.PI / 4; break;
@@ -416,7 +472,7 @@ canvas.addEventListener('pointerdown', e => {
     const p = pos(e), g = view.ground(p.x, p.y);
     let drag = false;
     if (tool) { const [w, d] = footprint(), c = center(tool.i, tool.j, w, d); drag = Math.abs(g.x - c.x) < w + .8 && Math.abs(g.z - c.z) < d + .8; }
-    gesture = { start: p, moved: false, ghost: drag };
+    gesture = { start: p, moved: false, ghost: drag, from: drag && !tool.moving && drawsLines(tool.type) ? [tool.i, tool.j] : null };
   } else gesture = { two: two(), moved: true };
 });
 canvas.addEventListener('pointermove', e => {
@@ -431,7 +487,12 @@ canvas.addEventListener('pointermove', e => {
   if (!gesture.start) return;
   if (!gesture.moved && Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) < 9) return;
   gesture.moved = true;
-  if (gesture.ghost && tool) { const g = view.ground(p.x, p.y); moveGhost(g.x, g.z); tool.last = null; } else pan(prev, p);
+  if (gesture.ghost && tool) {
+    const g = view.ground(p.x, p.y); moveGhost(g.x, g.z); tool.last = null;
+    tool.run = gesture.from ? G.runCells(gesture.from, [tool.i, tool.j]) : null;
+    if (tool.run) { tool.i = gesture.from[0]; tool.j = gesture.from[1]; }
+    placeInfo();
+  } else pan(prev, p);
 });
 function up(e) {
   const p = pointers.get(e.pointerId); if (!p) return;
@@ -443,7 +504,7 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomTo(view.cam.zoom * (e.deltaY > 0 ? 1.1 : 1 / 1.1)); }, { passive: false });
 function tap(p) {
   const g = view.ground(p.x, p.y);
-  if (tool) { moveGhost(g.x, g.z); tool.last = null; return; }
+  if (tool) { tool.run = null; moveGhost(g.x, g.z); tool.last = null; placeInfo(); return; }
   let best = null, bd = 30;
   for (const u of G.units) { const q = view.project(u.x, u.tower ? 4.5 : 1, u.z), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = u; } }
   if (!best && Math.abs(g.x) < N && Math.abs(g.z) < N) {
