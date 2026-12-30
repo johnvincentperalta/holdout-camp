@@ -215,7 +215,7 @@ function render() {
   view.begin(nt, light, window.FX.lamps(G, view.cam), clock);
   const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
   view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
-  view.draw('pad', 0, -.01, 0, 0, { scale: N * CELL, tint: [...field.map((v, i) => v * (1 - nt * [.45, .4, .2][i])), 1] });
+  view.draw(land(field), 0, 0, 0);
   for (const c in G.paths) if (G.paths[c] > 8 && !G.grid[c]) { const p = center(c % N, (c / N) | 0); view.draw('pad', p.x, 0, p.z, 0, { scale: 1.5, tint: [.62 - nt * .3, .5 - nt * .25, .3 - nt * .1, 1] }); }
   view.blend(true);
   const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .14 });
@@ -296,6 +296,28 @@ function scene() {
 
 }
 const GROUND = { Spring: [[.47, .68, .22], [.52, .74, .25]], Summer: [[.52, .66, .21], [.6, .73, .25]], Autumn: [[.58, .55, .22], [.67, .62, .26]], Winter: [[.55, .62, .48], [.66, .72, .58]], Snow: [[.82, .86, .9], [.92, .95, .98]], Dry: [[.66, .6, .28], [.76, .7, .34]] };
+/* the valley floor: one mesh, mottled by the map's own noise, with its roads worn in. Rebuilt when the season or map changes. */
+let landKey = '';
+function land(field) {
+  const key = G.mapSeed + ':' + field.join() + ':' + (G.road || []).length;
+  if (key === landKey) return 'land';
+  landKey = key;
+  const noise = window.Sim.noise(G.mapSeed || 1), road = new Set(G.road || []), span = N / 2 + 7, pos = [], col = [];
+  const jit = (i, j) => [(noise(i + 300, j, 1.7) - .5) * .9, (noise(i, j + 300, 1.7) - .5) * .9];
+  const corner = (i, j) => { const [a, b] = i % 2 || j % 2 ? jit(i, j) : [0, 0]; return [(i + a) * CELL - N, -.008, (j + b) * CELL - N]; };
+  for (let j = -7; j < N + 7; j++) for (let i = -7; i < N + 7; i++) {
+    const inside = i >= 0 && j >= 0 && i < N && j < N, dirt = inside && road.has(j * N + i);
+    for (const [half, tri] of [[0, [[i, j], [i, j + 1], [i + 1, j + 1]]], [1, [[i, j], [i + 1, j + 1], [i + 1, j]]]]) {
+      const x = i + half * .5, y = j + .5 - half * .5, m = noise(x, y, 7), f = noise(x + 40, y + 70, 3);
+      let c = field.map(v => v * (.9 + f * .2));
+      if (m > .58) c = [c[0] * .86, c[1] * .9, c[2] * .92]; else if (m < .38) c = [c[0] * 1.1, c[1] * 1.04, c[2] * .9];
+      if (dirt) { const t = .8 + noise(x + 9, y, 1.3) * .3; c = G.weather === 'snow' ? [.72, .72, .74] : [.6 * t, .48 * t, .29 * t]; }
+      for (const [a, b] of tri) { pos.push(...corner(a, b)); col.push(...c.map(v => Math.min(255, v * 255))); }
+    }
+  }
+  view.terrain(new Float32Array(pos), new Uint8Array(col));
+  return 'land';
+}
 function sky(w, h) {
   const t = speed ? clock : 0;
   if (G.weather === 'rain' || G.weather === 'storm') {

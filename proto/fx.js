@@ -165,7 +165,8 @@ function minimap(ctx, view, G, w, h) {
   for (const b of G.buildings) dot(b, DEFS[b.type].wall ? '#c9a063' : '#f1eee4', Math.max(2, b.w * 2.4));
   for (const u of G.units) if (!u.inside) dot(u, '#8fd047', 3);
   for (const z of G.zombies) dot(z, '#ff5a45', 3);
-  const [a, b] = at(view.cam.x, view.cam.z), v = view.cam.zoom * k; ctx.strokeStyle = '#eeb018'; ctx.lineWidth = 1.5; ctx.strokeRect(a - v * 1.4, b - v, v * 2.8, v * 2); ctx.strokeRect(x, y, s, s);
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip();
+  const [a, b] = at(view.cam.x, view.cam.z), v = view.cam.zoom * k; ctx.strokeStyle = '#eeb018'; ctx.lineWidth = 1.5; ctx.strokeRect(a - v * 1.4, b - v, v * 2.8, v * 2); ctx.restore(); ctx.strokeRect(x, y, s, s);
 }
 function mapTap(px, py, w, h) {
   const { x, y, s } = mapBox(w, h);

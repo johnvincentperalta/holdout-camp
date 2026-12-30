@@ -91,6 +91,10 @@ class View {
     const col = []; for (let i = 0; i < 6; i++) col.push(...rgb.map(v => v * 255));
     return this.mesh(pos, new Uint8Array(col));
   }
+  terrain(pos, col) {
+    const old = this.meshes.land; if (old) for (const k of ['p', 'n', 'c', 'j']) this.gl.deleteBuffer(old[k]);
+    this.meshes.land = this.mesh(pos, col); this.meshes.land.flat = true; this.meshes.land.land = true; this.bound = null;
+  }
   cube() {
     const pos = [], col = [];
     const v = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];

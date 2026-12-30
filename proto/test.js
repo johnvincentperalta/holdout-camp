@@ -145,6 +145,30 @@ for (const [type, res, job] of [['mushroom', 'food', 'gatherer'], ['herb', 'meds
   u.task = job === 'medic' ? g.choose(u) : g.gatherTask(u, res); assert(u.task && u.task.target === n, type + ' not chosen');
   for (let k = 0; k < 400 && u.task && u.task.type === 'gather'; k++) g.runTask(u, .1); assert(n.gone && u.carry.res === res, type + ' not picked');
 }
+// ---------- procedural maps ----------
+const shapes = new Set();
+for (let seed = 1; seed <= 60; seed++) {
+  const m = new Game(seed), count = t => m.nodes.filter(n => n.type === t).length, reach = m.reachable();
+  assert(count('ruin') === 3 && count('nest') === 3, 'ruins and nests on seed ' + seed);
+  assert(count('tree') > 100 && count('rock') > 20 && count('water') > 20 && count('berry') > 10, 'thin map ' + seed);
+  for (const n of m.nodes) if (n.type === 'ruin' || n.type === 'nest') assert(m.touches(n, reach), n.type + ' cut off on seed ' + seed);
+  assert(m.units.every(u => m.freeAt(u.x, u.z)), 'someone starts inside something ' + seed);
+  shapes.add(m.nodes.map(n => n.i + ':' + n.j).join());
+}
+assert(shapes.size === 60, 'maps repeat');
+assert.strictEqual(JSON.stringify(new Game(9).nodes), JSON.stringify(new Game(9).nodes), 'same seed, same map');
+// ---------- flocking ----------
+{
+  const m = new Game(3); m.nodes.slice().forEach(n => m.remove(n)); m.buildings.slice().forEach(b => m.remove(b));
+  const horde = [0, 1, 2, 3, 4, 5].map(k => { const z = m.addZombie('walker', -20 + k % 3 * 1.6, -20 + (k >> 1) * 1.6); z.anim = 'walk'; return z; });
+  const spread = () => { const cx = horde.reduce((a, z) => a + z.x, 0) / 6, cz = horde.reduce((a, z) => a + z.z, 0) / 6; return Math.max(...horde.map(z => Math.hypot(z.x - cx, z.z - cz))); };
+  horde.forEach((z, k) => { z.x = -20 + Math.cos(k) * 3; z.z = -20 + Math.sin(k) * 3; });
+  const before = spread(); for (let k = 0; k < 200; k++) m.flock(.05);
+  assert(spread() < before, 'a horde should draw together');
+  assert(horde.every(z => horde.every(o => o === z || Math.hypot(o.x - z.x, o.z - z.z) > .5)), 'but not pile up');
+  const wall = m.add('stonewall', 10, 10, 0, true), a = m.addZombie('walker', wall.x - 1.05, wall.z), b = m.addZombie('walker', wall.x - 1.5, wall.z);
+  a.anim = b.anim = 'walk'; for (let k = 0; k < 100; k++) m.flock(.05); assert(m.freeAt(a.x, a.z), 'pushed into a wall');
+}
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

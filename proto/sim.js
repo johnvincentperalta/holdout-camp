@@ -1003,7 +1003,7 @@ class Game {
     const strip = (o, ...keys) => { const c = Object.assign({}, o); for (const k of keys) delete c[k]; return c; };
     const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null, inside: false });
     const data = { v: 3 };
-    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung']) data[k] = this[k];
+    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed']) data[k] = this[k];
     data.buildings = this.buildings.map(b => Object.assign(strip(b, 'avoid', 'open'), { incoming: {} }));
     data.nodes = this.nodes.map(n => strip(n, 'avoid'));
     data.units = this.units.map(unit);
@@ -1027,5 +1027,5 @@ class Game {
 }
 
 const api = { Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
-if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); } else root.Sim = api;
+if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); require('./mapgen.js')(api); require('./flock.js')(api); } else root.Sim = api;
 })(this);
