@@ -108,6 +108,8 @@ with sync_playwright() as p:
         ev(setup); pg.wait_for_timeout(1200); pg.screenshot(path=HERE+f'/shot_{name}.png')
     # a destroyed building sinks in dust
     ev("(()=>{const b=game.buildings.find(b=>b.type==='bench'||b.type==='tent'); app.view.cam.x=b.x; app.view.cam.z=b.z; b.hp=0; game.remove(b)})()"); pg.wait_for_timeout(500)
+    assert ev('window.FX.world.bodies.length') > 5, 'no debris from a destroyed building'
+    pg.screenshot(path=HERE+'/shot_debris.png')
     pg.tap('#bMenu'); pg.tap('#bMenu')
     u = ev("(()=>{const u=game.units.find(u=>!u.inside); app.view.cam.x=u.x; app.view.cam.z=u.z; return app.view.project(u.x,1,u.z)})()")
     pg.mouse.click(u['x'], u['y']); pg.wait_for_timeout(300)

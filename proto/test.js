@@ -169,6 +169,18 @@ assert.strictEqual(JSON.stringify(new Game(9).nodes), JSON.stringify(new Game(9)
   const wall = m.add('stonewall', 10, 10, 0, true), a = m.addZombie('walker', wall.x - 1.05, wall.z), b = m.addZombie('walker', wall.x - 1.5, wall.z);
   a.anim = b.anim = 'walk'; for (let k = 0; k < 100; k++) m.flock(.05); assert(m.freeAt(a.x, a.z), 'pushed into a wall');
 }
+// ---------- rigid bodies ----------
+{
+  const { World } = require('./physics.js'), run = (w, s) => { for (let t = 0; t < s; t += 1 / 60) w.step(1 / 60); };
+  let w = new World(); const crate = w.box([0, 3, 0], [1, 1, 1], { w: [2, 1, 3] }); run(w, 6);
+  assert(Math.abs(crate.p[1] - .5) < .08 && crate.asleep, 'a dropped crate should settle flat: ' + crate.p[1]);
+  w = new World(); const beam = w.box([0, 1.5, 0], [.3, 3, .3], { w: [0, 0, -.6], v: [.9, 0, 0] }); run(w, 6); assert(beam.p[1] < .3 && Math.abs(beam.p[0]) > .8, 'a pushed post should fall over ' + beam.p);
+  w = new World(); w.blocks.push({ x0: 2, x1: 3, z0: -2, z1: 2, y1: 3 }); const thrown = w.box([0, 1, 0], [.4, .4, .4], { v: [9, 2, 0] }); run(w, 4); assert(thrown.p[0] < 2, 'went through a wall ' + thrown.p[0]);
+  w = new World(); for (let k = 0; k < 40; k++) w.box([(k % 5) * .2, 1 + k * .15, (k % 3) * .2], [.5, .2, .3], { w: [k % 4, 1, 2] }); run(w, 8);
+  assert(w.bodies.every(b => b.p.every(Number.isFinite) && b.p[1] > -.1 && Math.hypot(...b.p) < 15), 'a pile must not blow up');
+  run(w, 25); assert(w.bodies.length === 0, 'debris should clear away');
+  w = new World(10); for (let k = 0; k < 30; k++) w.box([k, 1, 0], [.2, .2, .2]); assert(w.bodies.length === 10, 'debris cap');
+}
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

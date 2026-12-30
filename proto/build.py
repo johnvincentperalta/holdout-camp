@@ -46,6 +46,9 @@ pack('load_food', part([(.32,.26,.24,0,1.1,.34,'c9a063'),(.2,.08,.18,0,1.36,.34,
 pack('post', part([(.18,1.5,.18,0,0,0,'a5652f'),(.24,.08,.24,0,1.5,0,'eeb018')]))
 pack('flame', part([(.42,.3,.42,0,0,0,'e8531f'),(.28,.34,.28,0,.28,0,'f08418'),(.14,.3,.14,0,.6,0,'ffd23a')]))
 pack('smoke', part([(.34,.3,.34,0,0,0,'6b6b6b')]))
+for name, hexa in (('deb_wood','a5652f'),('deb_stone','9a9794'),('deb_metal','8c96a0'),('deb_cloth','76804a'),('deb_leaf','4f9e2c'),('deb_rag','4a4f3d')):
+    pack(name, part([(1,1,1,0,-.5,0,hexa)]))   # unit cubes about their centre: the physics sizes them
+pack('deb_log', part([(1,1,.6,0,-.5,0,'7a4a27'),(.6,1,1,0,-.5,0,'8a5630')]))
 pack('grave', part([(.6,.12,1.1,0,0,.35,'6e5134'),(.5,.62,.14,0,0,-.3,'9a9794'),(.3,.12,.14,0,.62,-.3,'9a9794')]))
 pack('bolt', part([(.16,.16,.16,0,-.08,0,'f4c224')]))
 pack('spit', part([(.2,.2,.2,0,-.1,0,'6fe03a')]))
@@ -72,7 +75,7 @@ assert not missing, missing
 page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
-for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','view.js','fx.js','anim.js','app.js'):
+for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','physics.js','view.js','fx.js','anim.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'
 open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')

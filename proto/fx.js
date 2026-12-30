@@ -2,16 +2,48 @@
 (function () {
 'use strict';
 const S = window.Sim, { N, CELL, DAY, NIGHT_AT, DEFS } = S;
-const MAX = 360, bits = [], prints = [], falls = [], floats = [];
-let game = null, shots = new WeakSet(), seenHp = new WeakMap(), standing = new Map(), tick = 0, gainTick = 0, lastRes = {}, lastDay = 0, banner = 0, flock = null, flockIn = 12, shake = 0;
+const MAX = 360, bits = [], prints = [], floats = [];
+const world = new window.Physics.World(160);
+let stumps = new Map(), zs = new Set(), game = null, shots = new WeakSet(), seenHp = new WeakMap(), standing = new Map(), tick = 0, gainTick = 0, lastRes = {}, lastDay = 0, banner = 0, flock = null, flockIn = 12, shake = 0;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const rgb = (r, g, b) => [r, g, b, 1];
 function bit(o) { if (bits.length < MAX) bits.push(Object.assign({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 1, s: .08, grow: 0, a: 1, glow: false }, o, { max: o.life || 1 })); }
 function burst(x, y, z, n, color, more) { for (let i = 0; i < n; i++) bit(Object.assign({ x: x + rnd(-.2, .2), y: y + rnd(-.1, .2), z: z + rnd(-.2, .2), vx: rnd(-1.2, 1.2), vy: rnd(.5, 2), vz: rnd(-1.2, 1.2), g: 6, life: rnd(.3, .7), color }, more)); }
 
 function reset(G) {
-  game = G; bits.length = prints.length = falls.length = floats.length = 0; shots = new WeakSet(); seenHp = new WeakMap(); flock = null; shake = 0;
+  game = G; bits.length = prints.length = floats.length = world.bodies.length = 0; stumps = new Map(G.nodes.filter(n => n.type === 'tree').map(n => [n, !!n.stump])); zs = new Set(G.zombies); shots = new WeakSet(); seenHp = new WeakMap(); flock = null; shake = 0;
   standing = new Map(G.buildings.map(b => [b.id, b])); lastRes = Object.assign({}, G.res); lastDay = G.day; banner = 3;
+}
+
+/* ---------- things that break and fall (physics.js) ---------- */
+const PIECE = { wood: ['deb_wood', 1], stone: ['deb_stone', 2.4], metal: ['deb_metal', 2], canvas: ['deb_cloth', .4] };
+function stuff(type) {
+  if (/tent|medbay|bedroll/.test(type)) return 'canvas';
+  const c = DEFS[type].cost || {}; return (c.metal || 0) > (c.wood || 0) + (c.stone || 0) ? 'metal' : (c.stone || 0) > (c.wood || 0) ? 'stone' : 'wood';
+}
+/* solid buildings nearby, for debris to bounce off */
+function blocks(G, gone) {
+  world.blocks.length = 0;
+  if (!world.bodies.some(b => !b.asleep)) return;
+  for (const b of G.buildings) if (b.done && b !== gone && (DEFS[b.type].solid || DEFS[b.type].wall) && world.bodies.some(p => Math.hypot(p.p[0] - b.x, p.p[2] - b.z) < 6))
+    world.blocks.push({ x0: b.x - b.w * .8, x1: b.x + b.w * .8, z0: b.z - b.d * .8, z1: b.z + b.d * .8, y1: DEFS[b.type].wall ? 1.7 : 1.3 });
+}
+function wreck(b, count, force) {
+  const kind = stuff(b.type), [mesh, density] = PIECE[kind], W = b.w * CELL * .42, D = b.d * CELL * .42;
+  for (let i = 0; i < count; i++) {
+    const size = kind === 'stone' ? [rnd(.25, .55), rnd(.2, .35), rnd(.25, .45)] : kind === 'wood' ? [rnd(.6, 1.5), rnd(.09, .16), rnd(.14, .24)] : [rnd(.45, .9), rnd(.05, .09), rnd(.35, .7)];
+    const x = rnd(-W, W), z = rnd(-D, D);
+    world.box([b.x + x, rnd(.3, 2), b.z + z], size, { kind: mesh, density, v: [x * rnd(.4, 1.6) * force, rnd(1, 4.5) * force, z * rnd(.4, 1.6) * force], w: [rnd(-5, 5), rnd(-3, 3), rnd(-5, 5)], bounce: kind === 'canvas' ? .02 : .25, life: rnd(14, 24) });
+  }
+}
+/* a felled tree tips over from its cut */
+function fell(n) {
+  const away = Math.random() * 6.283, dx = Math.cos(away), dz = Math.sin(away);
+  world.box([n.x + dx * .12, 2.1, n.z + dz * .12], [.34, 3.2, .34], { kind: 'deb_log', density: 1.2, w: [dz * .9, 0, -dx * .9], v: [dx * 1.45, 0, dz * 1.45], bounce: .1, friction: .9, life: 14 });
+  for (let i = 0; i < 9; i++) world.box([n.x + dx * .4 + rnd(-.5, .5), rnd(2.6, 4.2), n.z + dz * .4 + rnd(-.5, .5)], [rnd(.3, .6), rnd(.25, .45), rnd(.3, .6)], { kind: 'deb_leaf', density: .3, v: [dx * rnd(1, 3), rnd(-.5, 1), dz * rnd(1, 3)], w: [rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)], bounce: .05, life: rnd(5, 8) });
+}
+function debris(view) {
+  for (const b of world.bodies) view.draw(b.kind, b.p[0], b.p[1], b.p[2], 0, { basis: b.R, size: b.size.map(s => s * Math.min(1, (b.life - b.age) / 2)) });
 }
 
 /* ---------- light ---------- */
@@ -90,10 +122,18 @@ function update(G, view, dt, clock) {
   // buildings that were destroyed sink in a cloud of dust and shake the view
   const now = new Map(G.buildings.map(b => [b.id, b]));
   for (const [id, b] of standing) if (!now.has(id) && b.hp <= 0) {
-    falls.push({ b, t: 0 }); if (near(b.x, b.z)) shake = .45;
+    if (near(b.x, b.z)) shake = .45;
+    wreck(b, Math.min(44, 12 + b.w * b.d * 9), 1);
     for (let k = 0; k < 40; k++) bit({ x: b.x + rnd(-b.w, b.w), y: rnd(0, 1.4), z: b.z + rnd(-b.d, b.d), vx: rnd(-1.5, 1.5), vy: rnd(.3, 2), vz: rnd(-1.5, 1.5), g: 2, life: rnd(.6, 1.6), s: .2, grow: .2, a: .6, color: rgb(.6, .52, .42) });
   }
+  // pulled down on purpose: a smaller, gentler heap
+  for (const [id, b] of standing) if (!now.has(id) && b.hp > 0 && b.done) wreck(b, 7 + b.w * b.d * 2, .35);
   standing = now;
+  for (const n of G.nodes) if (n.type === 'tree') { if (n.stump && stumps.get(n) === false) fell(n); stumps.set(n, !!n.stump); }
+  // the fallen dead drop what they carried
+  for (const z of zs) if (!G.zombies.includes(z) && z.hp <= 0 && near(z.x, z.z)) for (let i = 0; i < 4; i++) world.box([z.x, rnd(.6, 1.4), z.z], [rnd(.1, .3), .08, rnd(.1, .22)], { kind: 'deb_rag', density: .6, v: [rnd(-2, 2), rnd(1, 3), rnd(-2, 2)], w: [rnd(-6, 6), rnd(-6, 6), rnd(-6, 6)], life: 6 });
+  zs = new Set(G.zombies);
+  blocks(G); world.step(dt);
   if ((gainTick += dt) > 1.6) {
     gainTick = 0; let n = 0;
     for (const r of ['wood', 'stone', 'metal', 'food', 'meals', 'water', 'meds', 'parts']) {
@@ -107,7 +147,6 @@ function update(G, view, dt, clock) {
     p.vy -= p.g * dt; p.x += p.vx * dt; p.y = Math.max(.04, p.y + p.vy * dt); p.z += p.vz * dt; p.s += p.grow * dt;
   }
   for (let i = prints.length - 1; i >= 0; i--) if ((prints[i].t -= dt) <= 0) prints.splice(i, 1);
-  for (let i = falls.length - 1; i >= 0; i--) if ((falls[i].t += dt) > 1.6) falls.splice(i, 1);
   for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i]; f.y += dt * 1.1; if ((f.t -= dt) <= 0) floats.splice(i, 1); }
   // birds cross the sky in the daytime
   if (!flock && !night && G.weather === 'clear' && (flockIn -= dt) <= 0) { flockIn = rnd(20, 45); flock = { x: cam.x - cam.zoom * 2.6, z: cam.z + rnd(-8, 8), vx: rnd(4, 5.5), vz: rnd(-1, 1), t: 0 }; }
@@ -116,7 +155,6 @@ function update(G, view, dt, clock) {
 
 /* ---------- drawing in the world ---------- */
 function ground(view) { for (const p of prints) view.draw('pad', p.x, .015, p.z, p.yaw, { scale: .3, alpha: Math.min(.35, p.t / 30), tint: [.35, .42, .55, 1] }); }
-function collapsing(view, drawBuilding) { for (const f of falls) drawBuilding(f.b.type, f.b, { sy: Math.max(.06, 1 - f.t / 1.2), tint: [.2, .14, .1, Math.min(.6, f.t)] }); }
 function birds(view, clock) {
   if (!flock) return;
   const yaw = Math.atan2(flock.vx, flock.vz);
@@ -174,5 +212,5 @@ function mapTap(px, py, w, h) {
   const k = s / (N * CELL); return { x: (px - x) / k - N, z: (py - y) / k - N };
 }
 
-window.FX = { update, light, lamps, ground, collapsing, birds, particles, overlay, bolt, minimap, mapTap, offset: clock => shake ? [Math.sin(clock * 70) * shake * .6, Math.cos(clock * 57) * shake * .6] : [0, 0] };
+window.FX = { update, light, lamps, ground, debris, world, birds, particles, overlay, bolt, minimap, mapTap, offset: clock => shake ? [Math.sin(clock * 70) * shake * .6, Math.cos(clock * 57) * shake * .6] : [0, 0] };
 })();

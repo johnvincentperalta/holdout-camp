@@ -274,7 +274,6 @@ function render() {
   view.blend(false);
 
   scene();
-  window.FX.collapsing(view, drawBuilding);
   window.FX.birds(view, clock);
 
   view.blend(true);
@@ -312,6 +311,7 @@ function route(u) {
 }
 /* everything that stands on the ground; drawn once as shadows and once for real */
 function scene() {
+  window.FX.debris(view);
   for (const [m, x, z, yaw] of decor) view.draw(m, x, 0, z, yaw);
   for (const n of G.nodes) drawNode(n);
   for (const b of G.buildings) {
