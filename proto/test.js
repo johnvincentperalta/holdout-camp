@@ -193,6 +193,21 @@ assert.strictEqual(JSON.stringify(new Game(9).nodes), JSON.stringify(new Game(9)
   assert(g.runCells([10, 10], [12, 12], [1, 1], true).length === 9, 'blocks fill an area');
   const back = new S.Game(0, g.save()); assert(back.at(a.x, a.z).id === a.id, 'free positions survive saving');
 }
+// ---------- simulated movement ----------
+{
+  const M = require('./motion.js');
+  const s = { x: 0, v: 0 }; for (let k = 0; k < 90; k++) M.spring(s, 1, 12, 1, 1 / 60); assert(Math.abs(s.x - 1) < .01, 'spring settles');
+  const H = [0, .9, 0], K = [0, .5, .02], A = [0, .1, 0], far = M.legIK(H, K, A, [.2, .2, .3]);
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  assert(Math.abs(d(H, far.knee) - d(H, K)) < 1e-6 && Math.abs(d(far.knee, far.ankle) - d(K, A)) < 1e-6 && d(far.ankle, [.2, .2, .3]) < 1e-6, 'bone lengths hold and the foot arrives');
+  const foot = { on: false, w: 0 }; M.plant(foot, 1, 1, 0, true, .1); const p = M.plant(foot, 1.2, 1, 0, true, .1); assert(Math.abs(p[0] - 1) < .01, 'a planted foot stays put');
+  const joints = []; const rest = [[0,0],[0,.92],[0,1.05],[0,1.24],[0,1.5],[.23,1.42],[.52,1.42],[.79,1.42],[.12,.9],[.12,.5],[.12,.1],[-.23,1.42],[-.52,1.42],[-.79,1.42],[-.12,.9],[-.12,.5],[-.12,.1]];
+  rest.forEach(([x, y], i) => joints[i] = [x, y, 0]);
+  const doll = new M.Ragdoll(joints, [0, .5, -3]); for (let k = 0; k < 400; k++) doll.step(1 / 60);
+  assert(doll.asleep && doll.p.head[1] < .4 && doll.p.hips[1] < .4 && doll.p.chest[2] < -.2, 'a shot body falls backwards and lies down ' + JSON.stringify(doll.p.head));
+  assert(Math.abs(d(doll.p.hpL, doll.p.knL) - .4) < .08, 'limbs do not stretch');
+  const bones = rest.map(([x, y], i) => [i - 1, x, y, 0]), skin = doll.skin(bones, 0, 0); assert(skin.length === 272 && skin.every(Number.isFinite), 'skin matrices');
+}
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

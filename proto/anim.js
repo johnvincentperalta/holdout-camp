@@ -30,8 +30,18 @@ function twist(q, i, x, y, z) {
   q[o + 2] = aw * bz + ax * by - ay * bx + az * bw; q[o + 3] = aw * bw - ax * bx - ay * by - az * bz;
 }
 const qa = new Float32Array(68), qb = new Float32Array(68);
-const BONE = { hips: 1, spine: 2, chest: 3, head: 4 };
-/* mod: { from: [clip, time], mix: 0..1 (how far into the new clip), add: { bone: [x, y, z] } } */
+let last = [];
+/* bends one leg so its ankle reaches a target; the foot keeps its own angle */
+function reach(world, u, target) {
+  if (!target) return;
+  const Mo = window.Motion, [Mu, H] = world[u], [Ml, K] = world[u + 1], [Mf, A] = world[u + 2];
+  const { knee, ankle } = Mo.legIK(H, K, A, target), sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const swing = Mo.between(sub(K, H), sub(knee, H)), bend = Mo.between(Mo.apply(swing, sub(A, K)), sub(ankle, knee));
+  world[u] = [Mo.times(swing, Mu), H]; world[u + 1] = [Mo.times(bend, Mo.times(swing, Ml)), knee]; world[u + 2] = [Mf, ankle];
+}
+const BONE = { hips: 1, spine: 2, chest: 3, head: 4, armL: 5, forearmL: 6, armR: 11, forearmR: 12, legL: 8, legR: 14 };
+/* mod: { from: [clip, time], mix: 0..1 (how far into the new clip), add: { bone: [x, y, z] },
+          plant: (side, ankle) => a place for that ankle in model space, or nothing } */
 function pose(kind, clipName, time, mod) {
   let lift = sample(kind, clipName, time, qa);
   if (mod && mod.from && mod.mix < 1) {
@@ -62,14 +72,18 @@ function pose(kind, clipName, time, mod) {
       T = [0, 1, 2].map(r => P[r * 3] * tx + P[r * 3 + 1] * ty + P[r * 3 + 2] * tz + Q[r]);
     }
     world.push([M, T]);
-    const o = i * 16;
+  }
+  if (mod && mod.plant) for (const [side, u] of [[0, 8], [1, 14]]) reach(world, u, mod.plant(side, world[u + 2][1]));
+  for (let i = 0; i < 17; i++) {
+    const [M, T] = world[i], [, bx, by, bz] = bones[i], o = i * 16;
     for (let r = 0; r < 3; r++) {
       for (let c = 0; c < 3; c++) out[o + c * 4 + r] = M[r * 3 + c];
       out[o + 12 + r] = T[r] - (M[r * 3] * bx + M[r * 3 + 1] * by + M[r * 3 + 2] * bz);
     }
     out[o + 15] = 1;
   }
+  last = world;
   return out;
 }
-window.Anim = { pose, duration: (kind, clip) => clips[kind[0]][clip].dur };
+window.Anim = { pose, bones, joints: () => last.map(w => w[1]), duration: (kind, clip) => clips[kind[0]][clip].dur };
 })();

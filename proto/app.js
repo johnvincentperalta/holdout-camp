@@ -172,7 +172,6 @@ function clipFor(u) {
   return [clip, tool];
 }
 const seen = new Map();
-let corpses = [];
 /* metres covered by one turn of each moving clip, so feet keep up with the ground instead of sliding */
 const STRIDE = { Walk: 1.35, Run: 2.3, Chase: 2.1, Wander: .95, Carry: 1.2, Crawl: .8 };
 const turnTo = (a, b) => { let d = (b - a) % 6.2832; if (d > 3.1416) d -= 6.2832; if (d < -3.1416) d += 6.2832; return d; };
@@ -180,16 +179,21 @@ const clamp1 = (v, m) => Math.max(-m, Math.min(m, v));
 /* works out once per frame how a body is moving, then draws it (again for each shadow pass) */
 function animate(e) {
   let st = seen.get(e);
-  if (!st) seen.set(e, st = { clip: '', t0: clock, hp: e.hp, hit: 0, x: e.x, z: e.z, yaw: e.yaw, at: clock, phase: e.id * .37 % 1, speed: 0, lean: 0, bank: 0, look: 0, kick: 0, jolt: 0, shot: 0 });
+  if (!st) seen.set(e, st = { px: { x: e.x, v: 0 }, pz: { x: e.z, v: 0 }, nod: { x: 0, v: 0 }, arm: { x: 0, v: 0 }, sway: { x: 0, v: 0 }, feet: [{ on: false, w: 0 }, { on: false, w: 0 }], clip: '', t0: clock, hp: e.hp, hit: 0, x: e.x, z: e.z, yaw: e.yaw, at: clock, phase: e.id * .37 % 1, speed: 0, lean: 0, bank: 0, look: 0, kick: 0, jolt: 0, shot: 0 });
   if (st.frame === frameNo) return st;
   st.frame = frameNo;
-  const dt = Math.max(0, Math.min(.1, clock - st.at)), ease = k => 1 - Math.exp(-k * dt); st.at = clock;
+  const dt = st.dt = Math.max(0, Math.min(.1, clock - st.at)), ease = k => 1 - Math.exp(-k * dt); st.at = clock;
   st.kind = charKind(e);
   if (st.hp - e.hp > 6) { st.hit = clock + .45; st.jolt = 1; }
   st.hp = e.hp;
   if (e.shot > st.shot + .5) st.kick = 1;
   st.shot = e.shot || 0;
-  const moved = Math.hypot(e.x - st.x, e.z - st.z); st.x = e.x; st.z = e.z;
+  // the drawn body has weight: it follows the simulated one on a spring, and never far behind
+  const jumped = Math.hypot(e.x - st.px.x, e.z - st.pz.x) > 1.5;
+  if (jumped) { st.px = { x: e.x, v: 0 }; st.pz = { x: e.z, v: 0 }; }
+  const ox = st.px.x, oz = st.pz.x;
+  window.Motion.spring(st.px, e.x, 16, 1, dt); window.Motion.spring(st.pz, e.z, 16, 1, dt); st.x = e.x; st.z = e.z;
+  const moved = jumped ? 0 : Math.hypot(st.px.x - ox, st.pz.x - oz);
   const speed = dt ? Math.min(6, moved / dt) : st.speed, was = st.speed;
   st.speed += (speed - st.speed) * ease(8);
   st.lean += (clamp1(st.speed * .04 + (dt ? (st.speed - was) / dt * .025 : 0), .22) - st.lean) * ease(6);
@@ -219,27 +223,65 @@ function animate(e) {
     add.hips = [0, 0, gait * (e.id % 3 ? .07 : .15)];
     add.spine[0] += (e.id % 4) * .05; add.head[2] = (e.id % 5 - 2) * .13 + Math.sin(clock * 2.3 + e.id) * .06;
   }
+  // loose weight: the head nods and the arms swing late when the body speeds up, stops or is struck
+  const accel = dt ? clamp1((st.speed - was) / dt, 8) : 0, M = window.Motion;
+  M.spring(st.nod, -accel * .025 - st.jolt * .5, 11, .35, dt); M.spring(st.arm, -accel * .05 + st.jolt * .6, 8, .3, dt); M.spring(st.sway, clamp1(dt ? -turn / dt * .09 : 0, .5), 7, .35, dt);
+  add.head[0] += st.nod.x; add.chest[2] += st.sway.x * .3;
+  if (!st.tool || clip === 'Walk' || clip === 'Run') { add.armL = [st.arm.x, 0, st.sway.x * .5]; add.armR = [st.arm.x, 0, st.sway.x * .5]; add.forearmL = [st.arm.x * .6, 0, 0]; add.forearmR = [st.arm.x * .6, 0, 0]; }
   return st;
+}
+/* keeps a planted foot fixed to the ground while the body passes over it */
+function planter(st, x, z, yaw, scale, moving) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), dt = st.dt || 0;
+  return (side, a) => {
+    const wx = x + (a[0] * c + a[2] * s) * scale, wz = z + (a[2] * c - a[0] * s) * scale;
+    const p = window.Motion.plant(st.feet[side], wx, wz, a[1] - .1, moving, dt);
+    if (!p) return null;
+    const dx = (p[0] - x) / scale, dz = (p[1] - z) / scale;
+    return [dx * c - dz * s, st.feet[side].w > 0 ? a[1] + (.1 - a[1]) * st.feet[side].w : a[1], dx * s + dz * c];
+  };
 }
 function person(e) {
   const st = animate(e), y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
-  drawChar(st.kind, e.x, y, e.z, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1, e.type === 'screamer' ? [.85, .2, .5, .45] : undefined, st);
+  st.scale = e.job === 'child' ? .62 : 1; st.y = y;
+  drawChar(st.kind, st.px.x, y, st.pz.x, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1, e.type === 'screamer' ? [.85, .2, .5, .45] : undefined, st);
 }
 function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale, tint, mod) {
-  const bones = window.Anim.pose(kind, clip, time, mod);
+  // one pose per body per frame, reused by every shadow pass
+  let bones = mod && mod.posed === frameNo && mod.bones;
+  if (!bones) {
+    if (mod) mod.plant = STRIDE[clip] && clip !== 'Crawl' && y === 0 && !(x > 900) ? planter(mod, x, z, yaw, scale || 1, true) : null;
+    bones = window.Anim.pose(kind, clip, time, mod);
+    if (mod) { mod.posed = frameNo; mod.bones = bones; mod.joints = window.Anim.joints(); }
+  }
   view.draw(kind, x, y, z, yaw, { bones, scale, tint });
   if (tool) view.draw('tool_' + tool, x, y, z, yaw, { bones });
   if (load) view.draw(load === 'wood' ? 'load_wood' : load === 'stone' || load === 'metal' ? 'load_stone' : 'load_food', x, y, z, yaw);
 }
 const st_hit = z => ({ scale: 1.1, tint: z.anim === 'attack' && Math.sin(clock * 12) > .6 ? [.8, .15, .1, .35] : undefined });
+/* the fallen are ragdolls: thrown by whatever hit them and left lying the way they landed */
+const rags = new Map();
+function tumble(e, st) {
+  const c = Math.cos(st.yaw), s = Math.sin(st.yaw), k = st.scale || 1;
+  const pos = st.joints.map(j => [st.px.x + (j[0] * c + j[2] * s) * k, st.y + j[1] * k, st.pz.x + (j[2] * c - j[0] * s) * k]);
+  // away from whoever was nearest
+  let from = null, fd = 1e9; for (const o of e.kind === 'zombie' ? G.units : G.zombies) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < fd) { fd = d; from = o; } }
+  const away = from && fd > .01 ? [(e.x - from.x) / fd, (e.z - from.z) / fd] : [-s, -c], force = 2 + Math.random() * 2;
+  rags.set(e.id, { kind: st.kind, x: st.px.x, z: st.pz.x, doll: new window.Motion.Ragdoll(pos, [away[0] * force, .8, away[1] * force]), bones: null, t0: clock, dead: e.kind === 'zombie', frame: 0 });
+}
 function fallen() {
   for (const [e, st] of seen) {
     if ((e.kind === 'zombie' ? G.zombies : G.units).includes(e)) continue;
-    if (e.kind !== 'zombie' && e.hp <= 0 && st.kind) corpses.push({ kind: st.kind, x: e.x, z: e.z, yaw: e.yaw, t0: clock });
+    if (e.hp <= 0 && st.kind && st.joints && !e.inside) tumble(e, st);
     seen.delete(e);
   }
-  corpses = corpses.filter(c => clock - c.t0 < 5);
-  for (const c of corpses) drawChar(c.kind, c.x, 0, c.z, c.yaw, 'Die', clock - c.t0);
+  const lying = new Set(G.bodies.map(b => b.seed));
+  for (const [id, r] of rags) {
+    // the dead stay while their body does; our own are carried away after a while
+    if (r.dead ? !lying.has(id) && clock - r.t0 > 6 : clock - r.t0 > 9) { rags.delete(id); continue; }
+    if (r.frame !== frameNo) { r.frame = frameNo; if (!r.doll.asleep || !r.bones) { r.doll.step(Math.min(.05, Math.max(0, clock - (r.at || clock)))); r.bones = r.doll.skin(window.Anim.bones, r.x, r.z); } r.at = clock; }
+    view.draw(r.kind, r.x, 0, r.z, 0, { bones: r.bones });
+  }
 }
 
 /* ---------- frame ---------- */
@@ -325,7 +367,7 @@ function scene() {
   for (const d of G.deer) view.draw(d.sp === 'rabbit' ? 'SM_Rabbit_A' : 'SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * (d.sp ? .25 : .1) : 0, d.z, d.yaw, { scale: d.sp ? 1.3 : 1, pitch: d.to ? Math.sin(clock * 9 + d.id) * (d.sp ? .28 : .09) : Math.max(0, Math.sin(clock * .7 + d.id)) * .22 });
   livestock(); clutter();
   for (const u of G.units) if (!u.inside) person(u);
-  for (const b of G.bodies) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30);
+  for (const b of G.bodies) if (!rags.has(b.seed)) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30);
   for (const g of G.graves) view.draw('grave', g.x, 0, g.z, 0);
   if (G.trader) drawChar('S_Jumpsuit', G.stores.x - 2.2, 0, G.stores.z + 1.2, .8, 'Idle', clock);
   for (const b of G.buildings) if (b.fire > 0) for (let k = 0; k < 6; k++) {
@@ -668,7 +710,7 @@ function save() {
 }
 function stored() { try { const s = localStorage.getItem(SAVE); return s ? new Game(0, s) : null; } catch (_) { return null; } }
 function open_(game) {
-  G = game; sel = null; follow = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); corpses = [];
+  G = game; sel = null; follow = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); rags.clear();
   view.cam = { x: 0, z: 1, zoom: 15, yaw: 0.7 }; window.game = G;
 }
 function begin(game) { open_(game); started = true; speed = 1; pressSpeed(); $('intro').hidden = true; }
