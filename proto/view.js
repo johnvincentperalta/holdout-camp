@@ -165,7 +165,10 @@ class View {
     }
     const c = Math.cos(yaw) * k, s = Math.sin(yaw) * k;
     const cr = o.roll ? Math.cos(o.roll) : 1, sr = o.roll ? Math.sin(o.roll) : 0, ky = k * (o.sy || 1);
-    gl.uniformMatrix4fv(this.u.model, false, [c * cr, k * sr, -s * cr, 0, -c * sr * (o.sy || 1), ky * cr, s * sr * (o.sy || 1), 0, s, 0, c, 0, x, y, z, 1]);
+    let M = [c * cr, k * sr, -s * cr, 0, -c * sr * (o.sy || 1), ky * cr, s * sr * (o.sy || 1), 0, s, 0, c, 0, x, y, z, 1];
+    if (o.pitch) { const cp = Math.cos(o.pitch), sp = Math.sin(o.pitch); for (let i = 0; i < 3; i++) { const a = M[4 + i], b = M[8 + i]; M[4 + i] = a * cp + b * sp; M[8 + i] = b * cp - a * sp; } }
+    if (o.basis) { const [R, S] = [o.basis, o.size]; M = [R[0] * S[0], R[3] * S[0], R[6] * S[0], 0, R[1] * S[1], R[4] * S[1], R[7] * S[1], 0, R[2] * S[2], R[5] * S[2], R[8] * S[2], 0, x, y, z, 1]; }
+    gl.uniformMatrix4fv(this.u.model, false, M);
     gl.uniform1f(this.u.skinned, o.bones ? 1 : 0);
     if (o.bones) gl.uniformMatrix4fv(this.u['bones[0]'], false, o.bones);
     gl.uniform4fv(this.u.tint, o.tint || [0, 0, 0, 0]);

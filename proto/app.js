@@ -78,7 +78,8 @@ function drawBuilding(type, b, o) {
 function livestock() {
   const mill = (b, n, name, r, pace, k) => { for (let i = 0; i < n; i++) {
     const a = clock * pace * (i % 2 ? -1 : 1) + i * 2.1 + b.id, w = r * (.55 + .45 * Math.sin(clock * .23 + i * 3 + b.id));
-    view.draw(name, b.x + Math.cos(a) * w, Math.abs(Math.sin(clock * 7 + i * 2)) * .03, b.z + Math.sin(a) * w, Math.atan2(-Math.sin(a), Math.cos(a)) * (i % 2 ? -1 : 1), { scale: k });
+    const peck = Math.sin(clock * 1.3 + i * 2 + b.id) > .3;   // stop now and then to feed
+    view.draw(name, b.x + Math.cos(a) * w, peck ? 0 : Math.abs(Math.sin(clock * 7 + i * 2)) * .05, b.z + Math.sin(a) * w, Math.atan2(-Math.sin(a), Math.cos(a)) * (i % 2 ? -1 : 1), { scale: k, pitch: peck ? Math.max(0, Math.sin(clock * 8 + i)) * .45 : Math.sin(clock * 7 + i * 2) * .06 });
   } };
   for (const b of G.buildings) {
     if (!b.done) continue;
@@ -86,7 +87,7 @@ function livestock() {
     else if (b.type === 'goatpen') mill(b, 2, 'SM_Goat_A', 1.1, .08, 1);
     else if (b.type === 'beehive' && !G.night && !G.cold()) for (let i = 0; i < 6; i++) view.draw('bolt', b.x + Math.cos(clock * 2.3 + i) * (.4 + i * .08), 1 + Math.sin(clock * 3 + i * 2) * .3, b.z + Math.sin(clock * 1.9 + i * 1.7) * .7, 0, { scale: .3 });
   }
-  for (const d of G.dogs) view.draw('SM_Dog_A', d.x, 0, d.z, d.yaw);
+  for (const d of G.dogs) { const run = d.px !== undefined && Math.hypot(d.x - d.px, d.z - d.pz) > .002; view.draw('SM_Dog_A', d.x, run ? Math.abs(Math.sin(clock * 10)) * .1 : 0, d.z, d.yaw, { pitch: run ? Math.sin(clock * 10) * .14 : 0 }); d.px = d.x; d.pz = d.z; }
   for (const c of G.crows) for (let i = 0; i < 4; i++) view.draw('SM_Crow_A', c.x + Math.cos(i * 1.8) * .9, .25 + Math.max(0, Math.sin(clock * 6 + i * 2)) * .12, c.z + Math.sin(i * 2.4) * .9, i * 1.7 + Math.sin(clock + i), { scale: 1.5 });
 }
 /* loose things that collect where work happens */
@@ -169,21 +170,60 @@ function clipFor(u) {
 }
 const seen = new Map();
 let corpses = [];
-function person(e) {
+/* metres covered by one turn of each moving clip, so feet keep up with the ground instead of sliding */
+const STRIDE = { Walk: 1.35, Run: 2.3, Chase: 2.1, Wander: .95, Carry: 1.2, Crawl: .8 };
+const turnTo = (a, b) => { let d = (b - a) % 6.2832; if (d > 3.1416) d -= 6.2832; if (d < -3.1416) d += 6.2832; return d; };
+const clamp1 = (v, m) => Math.max(-m, Math.min(m, v));
+/* works out once per frame how a body is moving, then draws it (again for each shadow pass) */
+function animate(e) {
   let st = seen.get(e);
-  if (!st) seen.set(e, st = { clip: '', t0: clock, hp: e.hp, hit: 0 });
-  if (st.hp - e.hp > 6) st.hit = clock + .45;
-  st.hp = e.hp; st.kind = charKind(e);
+  if (!st) seen.set(e, st = { clip: '', t0: clock, hp: e.hp, hit: 0, x: e.x, z: e.z, yaw: e.yaw, at: clock, phase: e.id * .37 % 1, speed: 0, lean: 0, bank: 0, look: 0, kick: 0, jolt: 0, shot: 0 });
+  if (st.frame === frameNo) return st;
+  st.frame = frameNo;
+  const dt = Math.max(0, Math.min(.1, clock - st.at)), ease = k => 1 - Math.exp(-k * dt); st.at = clock;
+  st.kind = charKind(e);
+  if (st.hp - e.hp > 6) { st.hit = clock + .45; st.jolt = 1; }
+  st.hp = e.hp;
+  if (e.shot > st.shot + .5) st.kick = 1;
+  st.shot = e.shot || 0;
+  const moved = Math.hypot(e.x - st.x, e.z - st.z); st.x = e.x; st.z = e.z;
+  const speed = dt ? Math.min(6, moved / dt) : st.speed, was = st.speed;
+  st.speed += (speed - st.speed) * ease(8);
+  st.lean += (clamp1(st.speed * .04 + (dt ? (st.speed - was) / dt * .025 : 0), .22) - st.lean) * ease(6);
+  const turn = turnTo(st.yaw, e.yaw) * ease(11); st.yaw += turn;
+  st.bank += (clamp1(dt ? -turn / dt * .035 * Math.min(1, st.speed) : 0, .2) - st.bank) * ease(7);
+  st.kick *= Math.exp(-9 * dt); st.jolt *= Math.exp(-7 * dt);
+  // eyes on the nearest thing worth watching
+  let near = null, nd = 9;
+  for (const o of e.kind === 'zombie' ? G.units : G.zombies) { if (o.inside) continue; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < nd) { nd = d; near = o; } }
+  st.look += ((near ? clamp1(turnTo(st.yaw, Math.atan2(near.x - e.x, near.z - e.z)), 1.1) : Math.sin(clock * .5 + e.id) * .25) - st.look) * ease(5);
+
   let clip, tool = null;
   if (e.kind === 'zombie') clip = e.anim === 'idle' ? 'Idle' : e.crawl ? 'Crawl' : e.anim === 'attack' ? 'Attack' : e.type === 'runner' ? 'Chase' : e.type === 'infected' ? 'Run' : e.nest ? 'Wander' : 'Walk';
   else [clip, tool] = clipFor(e);
   if (st.hit > clock && (clip === 'Idle' || clip === 'Aim' || clip === 'Walk')) clip = 'Hit';
-  if (clip !== st.clip) { st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
-  const y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
-  drawChar(st.kind, e.x, y, e.z, e.yaw, clip, clock - st.t0, tool, e.carry && clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1, e.type === 'screamer' ? [.85, .2, .5, .45] : undefined);
+  if (clip !== st.clip) { st.from = st.clip ? [st.clip, st.time] : null; st.mix = 0; st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
+  st.tool = tool;
+  if (STRIDE[clip]) { st.phase = (st.phase + moved / STRIDE[clip]) % 1; st.time = st.phase * window.Anim.duration(st.kind, clip); }
+  else st.time = clock - st.t0;
+  st.mix = Math.min(1, st.mix + dt / .18);
+
+  // small movements layered over the clip
+  const still = clip === 'Idle' || clip === 'Aim', breath = still ? Math.sin(clock * 1.9 + e.id) * .03 : 0;
+  const zed = e.kind === 'zombie', gait = Math.sin(st.phase * 6.2832), hurt = !zed && e.bleed > 0 ? .25 : 0;
+  const add = st.add = { spine: [st.lean + hurt - st.jolt * .35, 0, st.bank * .5], chest: [breath - st.kick * .2, st.look * .25, st.bank * .5], head: [-st.lean * .5 - st.kick * .08, st.look * .7, 0] };
+  if (zed && !e.crawl) {   // every one of them shambles a little differently
+    add.hips = [0, 0, gait * (e.id % 3 ? .07 : .15)];
+    add.spine[0] += (e.id % 4) * .05; add.head[2] = (e.id % 5 - 2) * .13 + Math.sin(clock * 2.3 + e.id) * .06;
+  }
+  return st;
 }
-function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale, tint) {
-  const bones = window.Anim.pose(kind, clip, time);
+function person(e) {
+  const st = animate(e), y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
+  drawChar(st.kind, e.x, y, e.z, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1, e.type === 'screamer' ? [.85, .2, .5, .45] : undefined, st);
+}
+function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale, tint, mod) {
+  const bones = window.Anim.pose(kind, clip, time, mod);
   view.draw(kind, x, y, z, yaw, { bones, scale, tint });
   if (tool) view.draw('tool_' + tool, x, y, z, yaw, { bones });
   if (load) view.draw(load === 'wood' ? 'load_wood' : load === 'stone' || load === 'metal' ? 'load_stone' : 'load_food', x, y, z, yaw);
@@ -208,7 +248,9 @@ function claimEdge() {
   const r = G.claim() * CELL;
   for (let p = -r + 1; p < r; p += 2) for (const [x, z] of [[p, -r], [p, r], [-r, p], [r, p]]) view.draw('pad', x, .06, z, 0, { scale: .45, tint: [.95, .72, .1, 1] });
 }
+let frameNo = 0;
 function render() {
+  frameNo++;
   const nt = G.night ? Math.max(nightAmount(), .15) : nightAmount();
   const light = window.FX.light(G, nt), jolt = window.FX.offset(clock);
   view.cam.x += jolt[0]; view.cam.z += jolt[1];
@@ -276,7 +318,7 @@ function scene() {
     if (b.done) drawBuilding(b.type, b, { tint: b.hp < DEFS[b.type].hp * .5 || b.broken ? [.35, .1, .05, .35] : undefined, glow: b.type === 'campfire' || b.type === 'lantern' || b.type === 'lamp' && G.power.on });
     else { view.draw('pad', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.8, tint: [.55, .4, .22, 1] }); drawSite(b); }
   }
-  for (const d of G.deer) view.draw(d.sp === 'rabbit' ? 'SM_Rabbit_A' : 'SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * (d.sp ? .25 : .1) : 0, d.z, d.yaw, d.sp ? { scale: 1.3 } : undefined);
+  for (const d of G.deer) view.draw(d.sp === 'rabbit' ? 'SM_Rabbit_A' : 'SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * (d.sp ? .25 : .1) : 0, d.z, d.yaw, { scale: d.sp ? 1.3 : 1, pitch: d.to ? Math.sin(clock * 9 + d.id) * (d.sp ? .28 : .09) : Math.max(0, Math.sin(clock * .7 + d.id)) * .22 });
   livestock(); clutter();
   for (const u of G.units) if (!u.inside) person(u);
   for (const b of G.bodies) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30);

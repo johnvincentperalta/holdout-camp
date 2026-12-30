@@ -7,21 +7,47 @@ for (const g in clips) for (const n in clips[g]) {
   const bytes = Uint8Array.from(atob(clips[g][n].q), c => c.charCodeAt(0));
   cache[g + n] = new Int16Array(bytes.buffer);
 }
-/* quaternion + translation -> 3x4 rows kept as a column-major mat4 */
-function pose(kind, clipName, time) {
+/* one clip at one moment: 17 quaternions and the hip height */
+function sample(kind, clipName, time, q) {
   const g = kind[0], clip = clips[g][clipName], data = cache[g + clipName], frames = data.length / 68 - 1;
   let t = time / clip.dur; t = clip.loop ? t - Math.floor(t) : Math.min(1, Math.max(0, t));
   const f = t * frames, a = Math.min(frames - 1, Math.floor(f)), u = f - a;
-  const lift = hips[kind][clipName][a] * (1 - u) + hips[kind][clipName][a + 1] * u;
+  for (let i = 0; i < 17; i++) {
+    const p = a * 68 + i * 4, r = p + 68;
+    let dot = 0; for (let k = 0; k < 4; k++) dot += data[p + k] * data[r + k];
+    const s = dot < 0 ? -1 : 1;
+    let l = 0; for (let k = 0; k < 4; k++) { const v = data[p + k] * (1 - u) + s * data[r + k] * u; q[i * 4 + k] = v; l += v * v; }
+    l = Math.sqrt(l); for (let k = 0; k < 4; k++) q[i * 4 + k] /= l;
+  }
+  return hips[kind][clipName][a] * (1 - u) + hips[kind][clipName][a + 1] * u;
+}
+/* turns one bone further by small x, y, z angles on top of the clip */
+function twist(q, i, x, y, z) {
+  const cx = Math.cos(x / 2), sx = Math.sin(x / 2), cy = Math.cos(y / 2), sy = Math.sin(y / 2), cz = Math.cos(z / 2), sz = Math.sin(z / 2);
+  const bx = sx * cy * cz + cx * sy * sz, by = cx * sy * cz - sx * cy * sz, bz = cx * cy * sz + sx * sy * cz, bw = cx * cy * cz - sx * sy * sz;
+  const o = i * 4, ax = q[o], ay = q[o + 1], az = q[o + 2], aw = q[o + 3];
+  q[o] = aw * bx + ax * bw + ay * bz - az * by; q[o + 1] = aw * by - ax * bz + ay * bw + az * bx;
+  q[o + 2] = aw * bz + ax * by - ay * bx + az * bw; q[o + 3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+const qa = new Float32Array(68), qb = new Float32Array(68);
+const BONE = { hips: 1, spine: 2, chest: 3, head: 4 };
+/* mod: { from: [clip, time], mix: 0..1 (how far into the new clip), add: { bone: [x, y, z] } } */
+function pose(kind, clipName, time, mod) {
+  let lift = sample(kind, clipName, time, qa);
+  if (mod && mod.from && mod.mix < 1) {
+    const before = sample(kind, mod.from[0], mod.from[1], qb), m = mod.mix * mod.mix * (3 - 2 * mod.mix);
+    lift = before + (lift - before) * m;
+    for (let i = 0; i < 68; i += 4) {
+      let dot = 0; for (let k = 0; k < 4; k++) dot += qa[i + k] * qb[i + k];
+      const s = dot < 0 ? -1 : 1; let l = 0;
+      for (let k = 0; k < 4; k++) { const v = qb[i + k] * (1 - m) * s + qa[i + k] * m; qa[i + k] = v; l += v * v; }
+      l = Math.sqrt(l); for (let k = 0; k < 4; k++) qa[i + k] /= l;
+    }
+  }
+  if (mod && mod.add) for (const name in mod.add) twist(qa, BONE[name], ...mod.add[name]);
   const world = [], out = new Float32Array(17 * 16);
   for (let i = 0; i < 17; i++) {
-    let x = 0, y = 0, z = 0, w = 0, dot = 0;
-    const p = a * 68 + i * 4, q = p + 68;
-    for (let k = 0; k < 4; k++) dot += data[p + k] * data[q + k];
-    const s = dot < 0 ? -1 : 1;
-    x = data[p] * (1 - u) + s * data[q] * u; y = data[p + 1] * (1 - u) + s * data[q + 1] * u;
-    z = data[p + 2] * (1 - u) + s * data[q + 2] * u; w = data[p + 3] * (1 - u) + s * data[q + 3] * u;
-    const l = Math.hypot(x, y, z, w); x /= l; y /= l; z /= l; w /= l;
+    const x = qa[i * 4], y = qa[i * 4 + 1], z = qa[i * 4 + 2], w = qa[i * 4 + 3];
     const [parent, bx, by, bz] = bones[i];
     let tx = bx, ty = by, tz = bz;
     if (parent >= 0) { tx -= bones[parent][1]; ty -= bones[parent][2]; tz -= bones[parent][3]; }
