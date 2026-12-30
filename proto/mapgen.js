@@ -48,11 +48,11 @@ Game.prototype.setup = function () {
     const tx = r.i + 1, ty = r.j + 1, len = Math.hypot(tx - MID, ty - MID), sway = (rand() - .5) * 8;
     for (let t = 4 / len; t <= 1; t += .5 / len) {
       const bend = Math.sin(t * Math.PI) * sway, i = Math.round(MID + (tx - MID) * t - (ty - MID) / len * bend), j = Math.round(MID + (ty - MID) * t + (tx - MID) / len * bend);
-      if (i >= 0 && j >= 0 && i < N && j < N && !this.grid[j * N + i]) road.add(j * N + i);
+      if (i >= 0 && j >= 0 && i < N && j < N && !this.tile(i, j)) road.add(j * N + i);
     }
   }
   this.road = [...road];
-  const open = (i, j) => i >= 0 && j >= 0 && i < N && j < N && !this.grid[j * N + i] && !road.has(j * N + i);
+  const open = (i, j) => i >= 0 && j >= 0 && i < N && j < N && !this.tile(i, j) && !road.has(j * N + i);
   const put = (type, i, j, amount) => open(i, j) && !!this.addNode(type, i, j, 1, 1, { amount, max: amount });
 
   // a river crosses one side of the valley; where a road meets it there is a ford
@@ -94,7 +94,7 @@ Game.prototype.setup = function () {
   for (const job of ['builder', 'builder', 'gatherer', 'farmer', 'guard', 'worker']) this.spawnUnit(job);
 };
 Game.prototype.clearArea = function (i, j, size) {
-  for (let y = j; y < j + size; y++) for (let x = i; x < i + size; x++) if (x < 0 || y < 0 || x >= N || y >= N || this.grid[y * N + x]) return false;
+  for (let y = j; y < j + size; y++) for (let x = i; x < i + size; x++) if (x < 0 || y < 0 || x >= N || y >= N || this.tile(x, y)) return false;
   return true;
 };
 /* cells that can be walked to from the camp */
@@ -103,8 +103,9 @@ Game.prototype.reachable = function () {
   while (todo.length) {
     const c = todo.pop(), i = c % N, j = (c / N) | 0;
     for (const [x, y] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
-      const d = y * N + x, e = this.grid[d];
-      if (x < 0 || y < 0 || x >= N || y >= N || seen.has(d) || e && e.kind === 'node') continue;
+      const d = y * N + x;
+      if (x < 0 || y < 0 || x >= N || y >= N || seen.has(d)) continue;
+      const e = this.tile(x, y); if (e && e.kind === 'node') continue;
       seen.add(d); todo.push(d);
     }
   }
@@ -122,7 +123,7 @@ Game.prototype.openPaths = function () {
     let x = 19, y = 21;
     while (x !== gx || y !== gy) {
       if (Math.abs(gx - x) > Math.abs(gy - y)) x += Math.sign(gx - x); else y += Math.sign(gy - y);
-      const e = this.grid[y * N + x];
+      const e = this.tile(x, y);
       if (e === goal) break;
       if (e && e.kind === 'node' && e.type !== 'ruin' && e.type !== 'nest') this.remove(e);
     }

@@ -1,7 +1,7 @@
 /* Drawing the colony, touch controls, panels and saving. */
 (function () {
 'use strict';
-const { Game, DEFS, TECH, JOBS, RES, EXPEDITIONS, FEMALE, ZOMBIES, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf } = window.Sim;
+const { Game, DEFS, TECH, JOBS, RES, EXPEDITIONS, FEMALE, ZOMBIES, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf, fineAt, snapQ } = window.Sim;
 const $ = id => document.getElementById(id);
 const canvas = $('gl'), overlay = $('fx'), ctx = overlay.getContext('2d');
 let view;
@@ -9,6 +9,8 @@ try { view = new window.View(canvas, window.MODELS); }
 catch (e) { $('nogl').hidden = false; return; }
 
 let shadowsOn = true; try { shadowsOn = localStorage.getItem('holdout-camp-shadows') !== 'off'; } catch (_) { /* storage blocked */ }
+let trailAt = -99, trailKey = 0, trailFor = null;
+const memory = {}; let rowMode = {}, gapAt = 0; const GAPS = [0, .25, .5, 1];
 let follow = null, G, speed = 1, tool = null, sel = null, clock = 0, cat = 'Shelter', squad = 3, started = false;
 const SAVE = 'holdout-camp-save';
 const ROT = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
@@ -42,9 +44,10 @@ const PROPS = { kitchen: [['SM_SpitRoast_A', 0, 1.25, .8]], sawmill: [['SM_Plank
 const LINES = { barricade: 1, wire: 1, trench: 1 };
 const WALLS = { wall: 'SM_Wall_Wood_Palisade_A', stonewall: 'SM_Wall_Concrete_A', metalwall: 'SM_Wall_Metal_Corrugated_A' };
 const RUINS = { house: 'SM_Ruin_House_A', factory: 'SM_Ruin_Factory_A', bunker: 'SM_Ruin_Bunker_A' };
-function wallAt(i, j) { const e = i >= 0 && j >= 0 && i < N && j < N && G.grid[j * N + i]; return !!e && e.kind === 'building' && DEFS[e.type].wall; }
-function wallPieces(type, i, j, rot) {
-  const n = wallAt(i, j - 1), s = wallAt(i, j + 1), w = wallAt(i - 1, j), e = wallAt(i + 1, j);
+const beside = (b, dx, dz) => G.at(b.x + dx * CELL * .9, b.z + dz * CELL * .9);
+function wallPieces(type, b) {
+  const wallAt = (dx, dz) => { const e = beside(b, dx, dz); return !!e && e.kind === 'building' && DEFS[e.type].wall; };
+  const n = wallAt(0, -1), s = wallAt(0, 1), w = wallAt(-1, 0), e = wallAt(1, 0), rot = b.rot;
   const alongX = w || e, alongZ = n || s;
   if (type === 'wall' && alongX && alongZ && !(w && e) && !(n && s)) return [['SM_Corner_Wood_Palisade_A', w && s ? 0 : s && e ? 1 : e && n ? 2 : 3]];
   const name = WALLS[type];
@@ -54,12 +57,12 @@ function wallPieces(type, i, j, rot) {
 function drawBuilding(type, b, o) {
   const x = b.x, z = b.z, yaw = ROT[b.rot];
   if (LINES[type]) {
-    const same = (i, j) => i >= 0 && j >= 0 && i < N && j < N && G.grid[j * N + i] && G.grid[j * N + i].type === type;
-    const alongX = same(b.i - 1, b.j) || same(b.i + 1, b.j), alongZ = same(b.i, b.j - 1) || same(b.i, b.j + 1);
+    const same = (dx, dz) => { const e = beside(b, dx, dz); return !!e && e.type === type; };
+    const alongX = same(-1, 0) || same(1, 0), alongZ = same(0, -1) || same(0, 1);
     if (alongX) view.draw(MODEL[type], x, 0, z, 0, o);
     if (alongZ) view.draw(MODEL[type], x, 0, z, ROT[1], o);
     if (!alongX && !alongZ) view.draw(MODEL[type], x, 0, z, yaw, o);
-  } else if (WALLS[type]) { for (const [m, r] of wallPieces(type, b.i, b.j, b.rot)) view.draw(m, x, 0, z, ROT[r], o); }
+  } else if (WALLS[type]) { for (const [m, r] of wallPieces(type, b)) view.draw(m, x, 0, z, ROT[r], o); }
   else if (type === 'gate') {
     view.draw('gate_frame', x, 0, z, yaw, o);
     const near = !o.alpha && b.done && G.units.some(u => Math.hypot(u.x - x, u.z - z) < 3) && !G.zombies.some(q => Math.hypot(q.x - x, q.z - z) < 7);
@@ -92,7 +95,7 @@ function livestock() {
 }
 /* loose things that collect where work happens */
 function clutter() {
-  const free = (x, z) => Math.abs(x) < N && Math.abs(z) < N && G.freeAt(x, z) && !G.grid[cellOf(x, z)[1] * N + cellOf(x, z)[0]];
+  const free = (x, z) => Math.abs(x) < N && Math.abs(z) < N && G.freeAt(x, z) && !G.at(x, z);
   const put = (name, b, dx, dz, yaw, k) => { if (b && free(b.x + dx, b.z + dz)) view.draw(name, b.x + dx, 0, b.z + dz, yaw || 0, { scale: k || 1 }); };
   const first = t => G.buildings.find(b => b.done && b.type === t);
   if (G.res.wood > 40) put('SM_LogPile_A', G.stores, -2.3, -.2, 1.57, .9);
@@ -244,6 +247,8 @@ function nightAmount() {
   const t = (G.time % DAY) / DAY, k = (a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
   return t < .06 ? 1 - k(0, .06) : k(NIGHT_AT - .06, NIGHT_AT + .03);
 }
+/* one flat outline the size of a footprint given in tiles */
+function plot(x, z, w, d, y, alpha, tint) { view.draw('pad', x, y, z, 0, { basis: [1, 0, 0, 0, 1, 0, 0, 0, 1], size: [w * CELL - .12, 1, d * CELL - .12], alpha, tint }); }
 function claimEdge() {
   const r = G.claim() * CELL;
   for (let p = -r + 1; p < r; p += 2) for (const [x, z] of [[p, -r], [p, r], [-r, p], [r, p]]) view.draw('pad', x, .06, z, 0, { scale: .45, tint: [.95, .72, .1, 1] });
@@ -259,7 +264,6 @@ function render() {
   const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
   view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
   view.draw(land(field), 0, 0, 0);
-  for (const c in G.paths) if (G.paths[c] > 8 && !G.grid[c]) { const p = center(c % N, (c / N) | 0); view.draw('pad', p.x, 0, p.z, 0, { scale: 1.5, tint: [.62 - nt * .3, .5 - nt * .25, .3 - nt * .1, 1] }); }
   view.blend(true);
   const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: shadowsOn ? .08 : .24 });
   for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
@@ -280,7 +284,7 @@ function render() {
   window.FX.particles(view);
   for (const b of G.buildings) {
     if (b.done) continue;
-    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .35, tint: [.95, .72, .1, 1] }); }
+    plot(b.x, b.z, b.w, b.d, .05, .28, [.95, .72, .1, 1]);
     drawBuilding(b.type, b, { alpha: .22 });
   }
   if (tool) {
@@ -289,8 +293,8 @@ function render() {
     for (const [ci, cj] of cells) {
       const ok = G.canPlace(tool.type, ci, cj, tool.rot, tool.moving), at = tool.run ? center(ci, cj) : c;
       const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
-      for (let j = 0; j < (tool.run ? 1 : d); j++) for (let i = 0; i < (tool.run ? 1 : w); i++) { const p = center(ci + i, cj + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
-      const turn = tool.run && tool.run.length > 1 ? (cells[0][1] === cells[cells.length - 1][1] ? 0 : 1) : tool.rot;
+      plot(at.x, at.z, w, d, .08, .4, [tint[0], tint[1], tint[2], 1]);
+      const turn = isWall(tool.type) && tool.run && tool.run.length > 1 ? (cells[0][1] === cells[cells.length - 1][1] ? 0 : 1) : tool.rot;
       drawBuilding(tool.type, { ...at, i: ci, j: cj, rot: turn, stage: 0 }, { alpha: .65, tint });
     }
     if (def.range) ring(c.x, c.z, def.range, [.95, .9, .4, 1]);
@@ -341,20 +345,26 @@ const GROUND = { Spring: [[.47, .68, .22], [.52, .74, .25]], Summer: [[.52, .66,
 /* the valley floor: one mesh, mottled by the map's own noise, with its roads worn in. Rebuilt when the season or map changes. */
 let landKey = '';
 function land(field) {
-  const key = G.mapSeed + ':' + field.join() + ':' + (G.road || []).length;
+  if (clock - trailAt > 4 || G !== trailFor) { trailAt = clock; trailFor = G; let sum = 0; for (const c in G.paths) sum += Math.min(8, G.paths[c]); trailKey = Math.round(sum / 60); }
+  const key = G.mapSeed + ':' + field.join() + ':' + (G.road || []).length + ':' + trailKey + ':' + G.weather;
   if (key === landKey) return 'land';
   landKey = key;
-  const noise = window.Sim.noise(G.mapSeed || 1), road = new Set(G.road || []), span = N / 2 + 7, pos = [], col = [];
+  const noise = window.Sim.noise(G.mapSeed || 1), span = N / 2 + 7, pos = [], col = [];
   const jit = (i, j) => [(noise(i + 300, j, 1.7) - .5) * .9, (noise(i, j + 300, 1.7) - .5) * .9];
   const corner = (i, j) => { const [a, b] = i % 2 || j % 2 ? jit(i, j) : [0, 0]; return [(i + a) * CELL - N, -.008, (j + b) * CELL - N]; };
+  // how worn the earth is at each corner: old roads, and where people actually walk
+  const worn = new Map(), wear = (i, j, v) => { const k = j * 1000 + i; worn.set(k, Math.min(1, (worn.get(k) || 0) + v)); };
+  for (const c of G.road || []) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wear(c % N + a, ((c / N) | 0) + b, .3);
+  for (const c in G.paths) if (G.paths[c] > 1) { const p = fineAt(+c), x = (p.x + N) / CELL, y = (p.z + N) / CELL, i = Math.floor(x), j = Math.floor(y), v = Math.min(8, G.paths[c]) * .022;
+    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wear(i + a, j + b, v * (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j)); }
+  const earth = G.weather === 'snow' ? [.72, .72, .74] : [.6, .48, .29];
   for (let j = -7; j < N + 7; j++) for (let i = -7; i < N + 7; i++) {
-    const inside = i >= 0 && j >= 0 && i < N && j < N, dirt = inside && road.has(j * N + i);
     for (const [half, tri] of [[0, [[i, j], [i, j + 1], [i + 1, j + 1]]], [1, [[i, j], [i + 1, j + 1], [i + 1, j]]]]) {
       const x = i + half * .5, y = j + .5 - half * .5, m = noise(x, y, 7), f = noise(x + 40, y + 70, 3);
       let c = field.map(v => v * (.9 + f * .2));
       if (m > .58) c = [c[0] * .86, c[1] * .9, c[2] * .92]; else if (m < .38) c = [c[0] * 1.1, c[1] * 1.04, c[2] * .9];
-      if (dirt) { const t = .8 + noise(x + 9, y, 1.3) * .3; c = G.weather === 'snow' ? [.72, .72, .74] : [.6 * t, .48 * t, .29 * t]; }
-      for (const [a, b] of tri) { pos.push(...corner(a, b)); col.push(...c.map(v => Math.min(255, v * 255))); }
+      for (const [a, b] of tri) { const w = Math.min(.85, worn.get(b * 1000 + a) || 0), t = .85 + noise(a + 9, b, 1.3) * .3;
+        pos.push(...corner(a, b)); col.push(...c.map((v, k) => Math.min(255, (v + (earth[k] * t - v) * w) * 255))); }
     }
   }
   view.terrain(new Float32Array(pos), new Uint8Array(col));
@@ -409,14 +419,36 @@ function labels() {
 /* ---------- panels ---------- */
 const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'tradePanel', 'ordersPanel', 'visitPanel', 'menuPanel', 'info'];
 const costText = c => Object.entries(c).map(([r, n]) => n + ' ' + r).join(', ');
+/* ---------- placing ---------- */
+const isWall = type => DEFS[type].wall && type !== 'gate';
+const drawsLines = type => DEFS[type].line || isWall(type) || DEFS[type].farm;
+const footprint = () => { const def = DEFS[tool.type]; return tool.rot % 2 ? [def.d, def.w] : [def.w, def.d]; };
+const rowOn = () => rowMode[tool.type] === undefined ? !!drawsLines(tool.type) : rowMode[tool.type];
+function clamp() { const [w, d] = footprint(); tool.i = Math.max(0, Math.min(N - w, tool.i)); tool.j = Math.max(0, Math.min(N - d, tool.j)); }
+function moveGhost(x, z, free) {
+  const [w, d] = footprint(); tool.i = snapQ((x + N) / CELL - w / 2); tool.j = snapQ((z + N) / CELL - d / 2); clamp();
+  if (!free) [tool.i, tool.j] = G.snap(tool.type, tool.i, tool.j, tool.rot, tool.moving);
+}
+/* how far apart this kind was last placed, or else one footprint (and the chosen gap) along its facing */
+function step() {
+  const m = memory[tool.type];
+  if (m && m.step && m.rot === tool.rot) return m.step;
+  const [w, d] = footprint(); return tool.rot % 2 ? [0, d + GAPS[gapAt]] : [w + GAPS[gapAt], 0];
+}
 function setTool(type, moving) {
   if (!type) { tool = null; $('placeBar').hidden = true; $('placeNote').hidden = true; return; }
-  const c = view.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), [ci, cj] = cellOf(c.x, c.z);
-  tool = { type, rot: moving ? moving.rot : 0, i: moving ? moving.i : ci, j: moving ? moving.j : cj, step: [1, 0], moving };
+  const m = memory[type], c = view.ground(canvas.clientWidth / 2, canvas.clientHeight / 2), [ci, cj] = cellOf(c.x, c.z);
+  tool = { type, rot: moving ? moving.rot : m ? m.rot : 0, i: moving ? moving.i : ci, j: moving ? moving.j : cj, moving };
+  // carry on the pattern if the next spot is free and on screen
+  let carried = false;
+  if (!moving && m && m.game === G) {
+    const [dx, dy] = step(), p = center(m.i + dx, m.j + dy), q = view.project(p.x, 0, p.z);
+    if (q.x > 40 && q.y > 70 && q.x < canvas.clientWidth - 40 && q.y < canvas.clientHeight - 100 && G.canPlace(type, m.i + dx, m.j + dy, tool.rot)) { tool.i = m.i + dx; tool.j = m.j + dy; carried = true; }
+  }
   // nearest free spot to the middle of the screen
-  if (!moving && !G.canPlace(type, tool.i, tool.j, 0)) {
-    search: for (let r = 1; r < 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
-      if (Math.max(Math.abs(dx), Math.abs(dy)) === r && G.canPlace(type, ci + dx, cj + dy, 0)) { tool.i = ci + dx; tool.j = cj + dy; break search; }
+  if (!moving && !carried && !G.canPlace(type, tool.i, tool.j, tool.rot)) {
+    search: for (let r = 1; r < 28; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === r && G.canPlace(type, ci + dx / 2, cj + dy / 2, tool.rot)) { tool.i = ci + dx / 2; tool.j = cj + dy / 2; break search; }
   }
   clamp(); sel = null; show(null); $('placeBar').hidden = false;
   placeInfo();
@@ -428,33 +460,44 @@ function placeInfo() {
   const n = tool.moving ? 0 : cells.filter(([i, j]) => G.canPlace(tool.type, i, j, tool.rot)).length;
   const q = G.quote(tool.type, Math.max(1, n));
   $('bPlace').textContent = tool.moving ? 'Move here' : cells.length > 1 ? 'Place ' + n : 'Place';
+  $('bRow').hidden = $('bGap').hidden = $('bThree').hidden = !!tool.moving;
+  $('bRow').setAttribute('aria-pressed', rowOn()); $('bRow').textContent = rowOn() ? 'Drag: repeat' : 'Drag: move';
+  $('bGap').textContent = 'Gap ' + GAPS[gapAt] * CELL + ' m';
   const why = !tool.run && G.placeError(tool.type, tool.i, tool.j, tool.rot, tool.moving);
   const text = why ? why : tool.moving ? 'Moving keeps the materials. Half the work has to be redone.'
-    : def.name + ': ' + costText(q.cost) + (Object.keys(q.short).length ? '. Short ' + costText(q.short) + ', builders will fetch it.' : '') + (def.line || def.wall && tool.type !== 'gate' ? (tool.run ? '' : ' · Drag from the outline to draw a line.') : '');
+    : def.name + ': ' + costText(q.cost) + (Object.keys(q.short).length ? '. Short ' + costText(q.short) + ', builders will fetch it.' : '') + (tool.run ? '' : rowOn() ? ' · Drag from the outline to repeat it.' : ' · Tap or drag to put it anywhere.');
   const el = $('placeNote'); el.hidden = false; if (el.textContent !== text) el.textContent = text;
   el.classList.toggle('danger', !!why);
 }
-const drawsLines = type => DEFS[type].line || DEFS[type].wall && type !== 'gate';
-const footprint = () => { const def = DEFS[tool.type]; return tool.rot % 2 ? [def.d, def.w] : [def.w, def.d]; };
-function clamp() { const [w, d] = footprint(); tool.i = Math.max(0, Math.min(N - w, tool.i)); tool.j = Math.max(0, Math.min(N - d, tool.j)); }
-function moveGhost(x, z) { const [w, d] = footprint(); tool.i = Math.round((x + N) / CELL - w / 2); tool.j = Math.round((z + N) / CELL - d / 2); clamp(); }
+function remember(i, j) {
+  const m = memory[tool.type];
+  let st = m && m.game === G && m.rot === tool.rot ? [i - m.i, j - m.j] : null;
+  if (st && (Math.hypot(...st) > 8 || !st[0] && !st[1])) st = null;
+  memory[tool.type] = { i, j, rot: tool.rot, step: st, game: G };
+}
+/* move the outline on to where the pattern says the next one belongs */
+function advance() {
+  const [dx, dy] = step();
+  tool.i += dx; tool.j += dy; clamp(); placeInfo();
+}
 function confirmPlace() {
   if (tool.run && tool.run.length > 1) {
-    const cells = tool.run, last = cells[cells.length - 1], n = G.placeRun(tool.type, cells, cells[0][1] === last[1] ? 0 : 1);
-    if (!n) return toast('Nothing fits along that line.', 'warn');
-    tool.run = null; tool.i = last[0]; tool.j = last[1]; return placeInfo();
+    const cells = tool.run, n = G.placeRun(tool.type, cells, isWall(tool.type) ? cells[0][1] === cells[cells.length - 1][1] ? 0 : 1 : tool.rot);
+    if (!n) return toast('Nothing fits there.', 'warn');
+    const last = cells[cells.length - 1], prev = cells[cells.length - 2];
+    memory[tool.type] = { i: last[0], j: last[1], rot: tool.rot, step: [last[0] - prev[0], last[1] - prev[1]], game: G };
+    tool.run = null; tool.i = last[0]; tool.j = last[1]; return advance();
   }
   const why = G.placeError(tool.type, tool.i, tool.j, tool.rot, tool.moving);
   if (why) return toast(why, 'warn');
   if (tool.moving) { G.move(tool.moving, tool.i, tool.j, tool.rot); return setTool(null); }
   if (!G.place(tool.type, tool.i, tool.j, tool.rot)) return;
-  if (DEFS[tool.type].wall && tool.type !== 'gate') {
-    if (tool.last) { const di = Math.sign(tool.i - tool.last[0]), dj = Math.sign(tool.j - tool.last[1]); if (Math.abs(di) + Math.abs(dj) === 1) tool.step = [di, dj]; }
-    else tool.step = tool.rot % 2 ? [0, 1] : [1, 0];
-    tool.last = [tool.i, tool.j]; tool.i += tool.step[0]; tool.j += tool.step[1]; clamp();
-  } else if (!DEFS[tool.type].line) return setTool(null);
-  else { tool.i += 1; clamp(); }
-  placeInfo();
+  remember(tool.i, tool.j); advance();
+}
+function placeThree() {
+  let n = 0;
+  for (let k = 0; k < 3 && tool; k++) { if (!G.place(tool.type, tool.i, tool.j, tool.rot)) break; remember(tool.i, tool.j); advance(); n++; }
+  if (!n) toast('The next spot in the pattern is taken.', 'warn');
 }
 function show(panel) {
   for (const id of PANELS) $(id).hidden = id !== panel;
@@ -668,7 +711,10 @@ document.addEventListener('click', ev => {
     return refresh();
   }
   switch (b.id) {
-    case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; tool.run = null; clamp(); placeInfo(); break;
+    case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.run = null; clamp(); placeInfo(); break;
+    case 'bRow': rowMode[tool.type] = !rowOn(); tool.run = null; placeInfo(); break;
+    case 'bGap': gapAt = (gapAt + 1) % GAPS.length; if (memory[tool.type]) delete memory[tool.type]; tool.run = null; placeInfo(); break;
+    case 'bThree': placeThree(); break;
     case 'bPlace': confirmPlace(); break;
     case 'bDone': setTool(null); break;
     case 'bShadows': shadowsOn = !shadowsOn; try { localStorage.setItem('holdout-camp-shadows', shadowsOn ? 'on' : 'off'); } catch (_) { /* ignore */ } refresh(); break;
@@ -704,8 +750,8 @@ canvas.addEventListener('pointerdown', e => {
   if (pointers.size === 1) {
     const p = pos(e), g = view.ground(p.x, p.y);
     let drag = false;
-    if (tool) { const [w, d] = footprint(), c = center(tool.i, tool.j, w, d); drag = Math.abs(g.x - c.x) < w + .8 && Math.abs(g.z - c.z) < d + .8; }
-    gesture = { start: p, moved: false, ghost: drag, from: drag && !tool.moving && drawsLines(tool.type) ? [tool.i, tool.j] : null };
+    if (tool) { const [w, d] = footprint(), c = center(tool.i, tool.j, w, d); drag = Math.abs(g.x - c.x) < w * CELL / 2 + .8 && Math.abs(g.z - c.z) < d * CELL / 2 + .8; }
+    gesture = { start: p, moved: false, ghost: drag, from: drag && !tool.moving && rowOn() ? [tool.i, tool.j] : null };
   } else gesture = { two: two(), moved: true };
 });
 canvas.addEventListener('pointermove', e => {
@@ -721,8 +767,9 @@ canvas.addEventListener('pointermove', e => {
   if (!gesture.moved && Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) < 9) return;
   gesture.moved = true; follow = null;
   if (gesture.ghost && tool) {
-    const g = view.ground(p.x, p.y); moveGhost(g.x, g.z); tool.last = null;
-    tool.run = gesture.from ? G.runCells(gesture.from, [tool.i, tool.j]) : null;
+    const g = view.ground(p.x, p.y); moveGhost(g.x, g.z, !!gesture.from);
+    const [w, d] = footprint(), gap = GAPS[gapAt];
+    tool.run = gesture.from ? G.runCells(gesture.from, [tool.i, tool.j], [w + gap, d + gap], !(isWall(tool.type) || DEFS[tool.type].line && !DEFS[tool.type].farm && !DEFS[tool.type].plant)) : null;
     if (tool.run) { tool.i = gesture.from[0]; tool.j = gesture.from[1]; }
     placeInfo();
   } else pan(prev, p);
@@ -738,11 +785,11 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomTo(view.cam.zoom
 function tap(p) {
   if (!tool && PANELS.every(id => $(id).hidden)) { const m = window.FX.mapTap(p.x, p.y, canvas.clientWidth, canvas.clientHeight); if (m) { follow = null; view.cam.x = m.x; view.cam.z = m.z; return; } }
   const g = view.ground(p.x, p.y);
-  if (tool) { tool.run = null; moveGhost(g.x, g.z); tool.last = null; placeInfo(); return; }
+  if (tool) { tool.run = null; moveGhost(g.x, g.z); placeInfo(); return; }
   let best = null, bd = 30;
   for (const u of G.units) { if (u.inside) continue; const q = view.project(u.x, u.tower ? 4.5 : 1, u.z), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = u; } }
   if (!best && Math.abs(g.x) < N && Math.abs(g.z) < N) {
-    const [i, j] = cellOf(g.x, g.z), e = G.grid[j * N + i];
+    const e = G.at(g.x, g.z) || G.nodes.find(n => Math.hypot(n.x - g.x, n.z - g.z) < 1.1);
     if (e && (e.kind === 'building' || e.type === 'nest' || e.type === 'ruin' || e.type === 'tree')) best = e;
   }
   sel = best; show(best ? 'info' : null);

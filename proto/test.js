@@ -13,7 +13,7 @@ const tent = g.place('tent', 16, 23, 0); assert(tent, 'place'); assert(!g.place(
 assert(!g.place('turret', 16, 14, 0), 'locked'); assert(!g.place('wall', 2, 2, 0), 'outside claim');
 run(g, 60); assert(tent.done, 'tent built');
 assert(g.move(tent, 22, 23, 0)); assert(!tent.done); run(g, 40); assert(tent.done, 'rebuilt after move');
-assert(g.grid[23 * N + 16] !== tent && g.grid[23 * N + 22] === tent);
+assert(g.tile(16, 23) !== tent && g.tile(22, 23) === tent);
 
 // every production chain
 g = new Game(5);
@@ -85,10 +85,10 @@ const clean = seed => { const g = new Game(seed); g.zombies.length = 0; for (con
 const nextDawn = g => { g.time = g.day * S.DAY - .05; g.night = true; g.step(.1); g.events.length = 0; };
 // worked-out land is freed: rock vanishes, trees leave a stump that gets cleared
 g = clean(7); const rock = g.nodes.find(n => n.type === 'rock'); rock.amount = 1; let who = g.units[2]; who.x = rock.x + 2; who.z = rock.z; g.drop(who); who.task = { type: 'gather', target: rock, res: 'stone', timer: 0 };
-for (let k = 0; k < 200 && !rock.gone; k++) g.runTask(who, .1); assert(rock.gone && !g.grid[rock.j * N + rock.i], 'rock should vanish');
-const tree = g.addNode('tree', 24, 24, 1, 1, { amount: 0, max: 12 }); tree.stump = 1; assert(g.passable(24 * N + 24) && g.canPlace('wall', 24, 24, 0), 'stump blocks');
+for (let k = 0; k < 200 && !rock.gone; k++) g.runTask(who, .1); assert(rock.gone && !g.tile(rock.i, rock.j), 'rock should vanish');
+const tree = g.addNode('tree', 24, 24, 1, 1, { amount: 0, max: 12 }); tree.stump = 1; assert(g.freeAt(9, 9) && g.canPlace('wall', 24, 24, 0), 'stump blocks');
 g.setJob(g.units[5], 'worker'); run(g, 60); assert(tree.gone, 'stump not cleared');
-assert(g.place('plant', 25, 25, 0).sapling, 'planting'); for (let k = 0; k < 3; k++) nextDawn(g); assert(g.grid[25 * N + 25].amount === 12, 'sapling did not grow');
+assert(g.place('plant', 25, 25, 0).sapling, 'planting'); for (let k = 0; k < 3; k++) nextDawn(g); assert(g.tile(25, 25).amount === 12, 'sapling did not grow');
 // people sleep indoors in their own bed
 g = clean(8); g.time = S.DAY * .7; g.night = true; run(g, 25);
 const civ = g.units.filter(u => u.job !== 'guard'); assert(civ.every(u => u.inside && g.byId(g.buildings, u.home)), 'civilians not indoors'); assert(!g.units.find(u => u.job === 'guard').inside, 'the guard should be on watch');
@@ -180,6 +180,18 @@ assert.strictEqual(JSON.stringify(new Game(9).nodes), JSON.stringify(new Game(9)
   assert(w.bodies.every(b => b.p.every(Number.isFinite) && b.p[1] > -.1 && Math.hypot(...b.p) < 15), 'a pile must not blow up');
   run(w, 25); assert(w.bodies.length === 0, 'debris should clear away');
   w = new World(10); for (let k = 0; k < 30; k++) w.box([k, 1, 0], [.2, .2, .2]); assert(w.bodies.length === 10, 'debris cap');
+}
+// ---------- free placement ----------
+{
+  const g = clean(31), { F, CELL } = S;
+  const a = g.add('wall', 10.25, 14.75, 0, true); assert(a.i === 10.25 && a.j === 14.75 && g.at(a.x, a.z) === a, 'quarter-tile placing');
+  assert(!g.canPlace('wall', 10.5, 14.75, 0) && g.canPlace('wall', 11.25, 14.75, 0), 'overlap rules follow real size');
+  assert.deepStrictEqual(g.snap('wall', 11.5, 14.5, 0), [11.25, 14.75], 'a near miss snaps flush');
+  assert.deepStrictEqual(g.snap('wall', 13.5, 14.5, 0), [13.5, 14.5], 'far things stay where put');
+  g.add('wall', 11.5, 14.75, 0, true); assert(!g.freeAt(a.x + 1.25, a.z), 'a slit narrower than a body is closed');
+  assert.deepStrictEqual(g.runCells([10, 10], [13.2, 10], [1.5, 1]), [[10, 10], [11.5, 10], [13, 10]], 'repeat by footprint and gap');
+  assert(g.runCells([10, 10], [12, 12], [1, 1], true).length === 9, 'blocks fill an area');
+  const back = new S.Game(0, g.save()); assert(back.at(a.x, a.z).id === a.id, 'free positions survive saving');
 }
 // sealed stores must not crash
 g = new Game(3);

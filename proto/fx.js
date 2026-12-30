@@ -195,7 +195,7 @@ function bolt(ctx, w, h, t) {
   ctx.stroke();
 }
 /* ---------- minimap ---------- */
-const mapBox = (w, h) => { const s = Math.min(104, h * .27); return { x: w - s - 8, y: h - s - 62, s }; };
+const mapBox = (w, h) => { const s = Math.min(104, h * .27), tall = h > w; return { x: w - s - 8, y: h - s - (tall ? 112 : 62), s }; };
 function minimap(ctx, view, G, w, h) {
   const { x, y, s } = mapBox(w, h), k = s / (N * CELL), at = (px, pz) => [x + (px + N) * k, y + (pz + N) * k], dot = (e, c, r) => { const [a, b] = at(e.x, e.z); ctx.fillStyle = c; ctx.fillRect(a - r / 2, b - r / 2, r, r); };
   ctx.fillStyle = 'rgba(24,32,26,.85)'; ctx.fillRect(x, y, s, s);

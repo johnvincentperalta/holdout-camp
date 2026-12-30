@@ -72,14 +72,25 @@ const NAMES = ['Mara', 'Jun', 'Elias', 'Rosa', 'Teo', 'Nina', 'Carlo', 'Ada', 'B
 const STRENGTH = { soldier: 1, guard: .8, hunter: .8 };
 
 const center = (i, j, w = 1, d = 1) => ({ x: (i + w / 2) * CELL - N, z: (j + d / 2) * CELL - N });
+/* Building positions are free: i and j may be any quarter of a tile. Occupancy and walking use this fine grid. */
+const F = 4, M = N * F, FINE = CELL / F;
+const clampFine = v => Math.max(0, Math.min(M - 1, v));
+const fineOf = (x, z) => [clampFine(Math.floor((x + N) / FINE)), clampFine(Math.floor((z + N) / FINE))];
+const fineAt = c => ({ x: (c % M + .5) * FINE - N, z: (((c / M) | 0) + .5) * FINE - N });
+const snapQ = v => Math.round(v * F) / F;
+const open_ = e => e.kind === 'building' ? !e.done || !DEFS[e.type].solid : !!(e.stump || e.sapling || e.soft);
+const SMALL = { tree: 1, rock: 1, berry: 1, scrap: 1 };   // loose things stand anywhere in their tile and only block their middle
+const jitter = (i, j, k) => { const h = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return h - Math.floor(h); };
 const clampCell = v => Math.max(0, Math.min(N - 1, v));
 const cellOf = (x, z) => [clampCell(Math.floor((x + N) / CELL)), clampCell(Math.floor((z + N) / CELL))];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const fighter = u => u.job === 'guard' || u.job === 'soldier' || u.job === 'hunter';
 
+const SEARCH = { run: 0, g: new Float32Array(M * M), from: new Int32Array(M * M), seen: new Int32Array(M * M), closed: new Int32Array(M * M) };
+
 class Game {
   constructor(seed = 7, saved) {
-    this.grid = new Array(N * N).fill(null);
+    this.grid = new Array(M * M).fill(null);
     this.events = []; this.shots = [];
     if (saved) return this.restore(saved);
     this.seed = seed >>> 0 || 1; this.nextId = 1;
@@ -99,8 +110,13 @@ class Game {
   /* ---------- world ---------- */
   addNode(type, i, j, w, d, more) {
     if (i < 0 || j < 0 || i + w > N || j + d > N) return null;
-    for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) if (this.grid[y * N + x]) return null;
+    for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) if (this.tile(x, y)) return null;
     const n = Object.assign({ id: this.nextId++, kind: 'node', type, i, j, w, d, amount: 1, max: 1, regrow: 0, yaw: this.rand() * 6.28, variant: Math.floor(this.rand() * 4) }, center(i, j, w, d), more);
+    if (SMALL[type] && w === 1 && d === 1) {
+      const dx = Math.floor(jitter(i, j, 1) * 3) - 1, dz = Math.floor(jitter(i, j, 2) * 3) - 1;
+      n.fp = [i * F + 1 + dx, j * F + 1 + dz, 2, 2];
+      n.x += dx * FINE + (jitter(i, j, 3) - .5) * .5; n.z += dz * FINE + (jitter(i, j, 4) - .5) * .5;
+    }
     this.nodes.push(n); for (const c of this.cells(n)) this.grid[c] = n;
     return n;
   }
@@ -135,32 +151,50 @@ class Game {
     for (let k = 0; k < 5; k++) this.spawnDeer();
     for (const job of ['builder', 'builder', 'gatherer', 'farmer', 'guard', 'worker']) this.spawnUnit(job);
   }
+  /* pull a new position flush against whatever is nearly touching, so walls close without fiddling */
+  snap(type, i, j, rot, ignore) {
+    const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d, near = .3;
+    let bi = snapQ(i), bj = snapQ(j), di = near + 1e-6, dj = near + 1e-6;
+    for (const b of this.buildings) {
+      if (b === ignore || Math.abs(b.i - i) > w + b.w + 1 || Math.abs(b.j - j) > d + b.d + 1) continue;
+      const beside = j < b.j + b.d + near && j + d > b.j - near, inLine = i < b.i + b.w + near && i + w > b.i - near;
+      if (beside) for (const v of [b.i - w, b.i + b.w, ...(b.type === type ? [b.i] : [])]) if (Math.abs(v - i) < di) { di = Math.abs(v - i); bi = v; }
+      if (inLine) for (const v of [b.j - d, b.j + b.d, ...(b.type === type ? [b.j] : [])]) if (Math.abs(v - j) < dj) { dj = Math.abs(v - j); bj = v; }
+    }
+    return [bi, bj];
+  }
   add(type, i, j, rot, done) {
+    i = snapQ(i); j = snapQ(j);
     const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d;
     const b = { id: this.nextId++, kind: 'building', type, i, j, w, d, rot, done: !!done, hp: def.hp, progress: 0, delivered: {}, incoming: {}, priority: false, upgrading: null, stage: 0, grow: 0, tank: 0, broken: false, cool: 0, soil: 1, fire: 0, ...center(i, j, w, d) };
     this.buildings.push(b);
     for (const c of this.cells(b)) this.grid[c] = b;
     return b;
   }
-  cells(e) { const out = []; for (let j = e.j; j < e.j + e.d; j++) for (let i = e.i; i < e.i + e.w; i++) out.push(j * N + i); return out; }
+  /* the fine-grid rectangle [i, j, width, depth] that a thing covers */
+  rect(e) { return e.fp || [Math.round(e.i * F), Math.round(e.j * F), e.w * F, e.d * F]; }
+  cells(e) { const [a, b, w, d] = this.rect(e), out = []; for (let j = Math.max(0, b); j < Math.min(M, b + d); j++) for (let i = Math.max(0, a); i < Math.min(M, a + w); i++) out.push(j * M + i); return out; }
+  /* whatever stands anywhere in the 2 m tile (i, j), or at a point on the ground */
+  tile(i, j) { for (let y = j * F; y < (j + 1) * F; y++) for (let x = i * F; x < (i + 1) * F; x++) { const e = this.grid[y * M + x]; if (e) return e; } return null; }
+  at(x, z) { const [i, j] = fineOf(x, z); return this.grid[j * M + i]; }
   claim() { return this.tech.territory3 ? 20 : this.tech.territory2 ? 14 : 10; }
   locked(type) { const t = DEFS[type].tech; return t && !this.tech[t] ? t : null; }
   placeError(type, i, j, rot, ignore) {
     const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d, r = this.claim();
     if (i < 20 - r || j < 20 - r || i + w > 20 + r || j + d > 20 + r) return 'That is outside your claim. Research a wider claim to build there.';
-    for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) { const e = this.grid[y * N + x]; if (e && e !== ignore && !(e.stump || e.sapling || e.soft)) return 'That spot is taken. Move the outline to open ground.'; }
+    for (const c of this.cells({ i, j, w, d })) { const e = this.grid[c]; if (e && e !== ignore && !(e.stump || e.sapling || e.soft)) return 'That spot is taken. Move the outline to open ground.'; }
     return null;
   }
   canPlace(type, i, j, rot, ignore) { return !this.placeError(type, i, j, rot, ignore); }
   place(type, i, j, rot) {
     if (this.over || !DEFS[type] || DEFS[type].hidden || this.locked(type) || !this.canPlace(type, i, j, rot)) return null;
-    if (DEFS[type].plant) return this.grid[j * N + i] || !this.pay(DEFS[type].cost) ? null : this.sapling(i, j);
+    if (DEFS[type].plant) { const a = Math.floor(i), b = Math.floor(j); return this.tile(a, b) || !this.pay(DEFS[type].cost) ? null : this.sapling(a, b); }
     this.clearLot(type, i, j, rot);
     return this.add(type, i, j, rot, false);
   }
   clearLot(type, i, j, rot) {
     const def = DEFS[type];
-    for (let y = j; y < j + (rot % 2 ? def.w : def.d); y++) for (let x = i; x < i + (rot % 2 ? def.d : def.w); x++) { const e = this.grid[y * N + x]; if (e && e.kind === 'node' && (e.stump || e.sapling || e.soft)) this.remove(e); }
+    for (const c of this.cells({ i, j, w: rot % 2 ? def.d : def.w, d: rot % 2 ? def.w : def.d })) { const e = this.grid[c]; if (e && e.kind === 'node' && (e.stump || e.sapling || e.soft)) this.remove(e); }
   }
   /* Reposition. A finished building keeps its materials but has to be half rebuilt. */
   move(b, i, j, rot) {
@@ -255,7 +289,7 @@ class Game {
   spawnDeer() {
     for (let k = 0; k < 50; k++) {
       const i = Math.floor(this.rand() * N), j = Math.floor(this.rand() * N);
-      if (this.grid[j * N + i] || Math.hypot(i - 19.5, j - 19.5) < 11) continue;
+      if (this.tile(i, j) || Math.hypot(i - 19.5, j - 19.5) < 11) continue;
       const p = center(i, j);
       this.deer.push({ id: this.nextId++, kind: 'deer', x: p.x, z: p.z, yaw: 0, hp: 20, to: null, wait: this.rand() * 4 });
       return;
@@ -263,11 +297,16 @@ class Game {
   }
 
   /* ---------- movement ---------- */
-  passable(c) { const e = this.grid[c]; return !e || (e.kind === 'building' ? !e.done || !DEFS[e.type].solid : !!(e.stump || e.sapling || e.soft)); }
-  freeAt(x, z) { if (Math.abs(x) >= N || Math.abs(z) >= N) return false; const [i, j] = cellOf(x, z); return this.passable(j * N + i); }
+  passable(c) {
+    const g = this.grid, e = g[c]; if (e) return open_(e);
+    // a slit narrower than a body, with something solid on both sides, is closed
+    const l = g[c - 1], r = g[c + 1], u = g[c - M], d = g[c + M];
+    return !(l && r && !open_(l) && !open_(r) || u && d && !open_(u) && !open_(d));
+  }
+  freeAt(x, z) { if (Math.abs(x) >= N || Math.abs(z) >= N) return false; const [i, j] = fineOf(x, z); return this.passable(j * M + i); }
   /* Can a body of this radius walk the straight segment from a to b? */
   clear(ax, az, bx, bz, r = .42) {
-    const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), steps = Math.ceil(d / .4);
+    const dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), steps = Math.ceil(d / .25);
     const ox = d ? -dz / d * r : 0, oz = d ? dx / d * r : 0;
     for (let k = 1; k <= steps; k++) {
       const x = ax + dx * k / steps, z = az + dz * k / steps;
@@ -292,24 +331,25 @@ class Game {
       }
     }
   }
-  /* A* with a binary heap. goal(i,j) ends the search; cost(cell) is extra cost or -1 for blocked. */
+  /* A* over the fine grid with a binary heap. goal(i,j) ends the search; cost(cell) is extra cost or -1 for blocked. */
   astar(si, sj, goal, h, cost) {
-    const start = sj * N + si, g = new Map([[start, 0]]), from = new Map(), heap = [[h(si, sj), start]], closed = new Set();
+    const S = SEARCH, run = ++S.run, g = S.g, from = S.from, seen = S.seen, closed = S.closed;
+    const start = sj * M + si, heap = [[h(si, sj), start]]; g[start] = 0; seen[start] = run;
     const push = it => { let k = heap.push(it) - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= it[0]) break; heap[k] = heap[p]; k = p; } heap[k] = it; };
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let k = 0; for (;;) { let c = 2 * k + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[k] = heap[c]; k = c; } heap[k] = last; } return top; };
     while (heap.length) {
       const cur = pop()[1];
-      if (closed.has(cur)) continue; closed.add(cur);
-      const ci = cur % N, cj = (cur / N) | 0;
-      if (goal(ci, cj)) { const path = []; for (let c = cur; c !== start; c = from.get(c)) path.push(c); return path.reverse(); }
+      if (closed[cur] === run) continue; closed[cur] = run;
+      const ci = cur % M, cj = (cur / M) | 0;
+      if (goal(ci, cj)) { const path = []; for (let c = cur; c !== start; c = from[c]) path.push(c); return path.reverse(); }
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue;
-        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= N || j >= N) continue;
-        const c = j * N + i; if (closed.has(c)) continue;
+        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= M || j >= M) continue;
+        const c = j * M + i; if (closed[c] === run) continue;
         const extra = cost(c); if (extra < 0) continue;
-        if (di && dj && (cost(cj * N + i) !== 0 || cost(j * N + ci) !== 0)) continue;
-        const ng = g.get(cur) + (di && dj ? 1.414 : 1) + extra;
-        if (!g.has(c) || ng < g.get(c)) { g.set(c, ng); from.set(c, cur); push([ng + h(i, j), c]); }
+        if (di && dj && (cost(cj * M + i) !== 0 || cost(j * M + ci) !== 0)) continue;
+        const ng = g[cur] + (di && dj ? 1.414 : 1) + extra;
+        if (seen[c] !== run || ng < g[c]) { seen[c] = run; g[c] = ng; from[c] = cur; push([ng + h(i, j) * 1.15, c]); }
       }
     }
     return null;
@@ -324,33 +364,35 @@ class Game {
     return false;
   }
   /* Drop waypoints that a straight walk can skip. */
-  shortcut(u, path) { while (path.length > 1) { const p = center(path[1] % N, (path[1] / N) | 0); if (!this.clear(u.x, u.z, p.x, p.z)) break; path.shift(); } }
-  /* Walk next to a target {id,i,j,w,d}. Returns 'there', 'moving' or 'blocked'. */
+  shortcut(u, path) { while (path.length > 1) { const p = fineAt(path[1]); if (!this.clear(u.x, u.z, p.x, p.z)) break; path.shift(); } }
+  /* Walk next to a target (a thing, or a spot from cellTarget). Returns 'there', 'moving' or 'blocked'. */
   goTo(u, t, dt, speed = 2.6) {
-    const [ci, cj] = cellOf(u.x, u.z);
-    const near = (i, j) => i >= t.i - 1 && i <= t.i + t.w && j >= t.j - 1 && j <= t.j + t.d && this.passable(j * N + i);
+    const [ci, cj] = fineOf(u.x, u.z), [a, b, w, d] = this.rect(t), R = 2;
+    const near = (i, j) => i >= a - R && i < a + w + R && j >= b - R && j < b + d + R && this.passable(j * M + i);
     if (near(ci, cj)) { u.path = null; return 'there'; }
-    if (!u.path || u.pathFor !== t.id || (u.path.length && !this.passable(u.path[0]))) {
-      const tx = t.i + t.w / 2, tj = t.j + t.d / 2;
-      u.path = this.astar(ci, cj, near, (i, j) => Math.max(0, Math.hypot(i + .5 - tx, j + .5 - tj) - (t.w + t.d) / 2), c => this.passable(c) ? 0 : -1);
+    if (!u.path || u.pathFor !== t.id || (u.path.length && !this.passable(u.path[0]) && this.freeAt(u.x, u.z))) {
+      const tx = a + w / 2, tj = b + d / 2;
+      // someone who finds a finished building around them may walk out of it
+      const inside = this.passable(cj * M + ci) ? null : this.grid[cj * M + ci];
+      u.path = this.astar(ci, cj, near, (i, j) => Math.max(0, Math.hypot(i + .5 - tx, j + .5 - tj) - (w + d) / 2 - R), c => this.passable(c) || inside && this.grid[c] === inside ? 0 : -1);
       u.pathFor = t.id;
       if (!u.path) return 'blocked';
     }
     u.anim = 'walk';
-    const here = cj * N + ci;
-    if (u.kind === 'unit' && !this.grid[here]) this.paths[here] = Math.min(40, (this.paths[here] || 0) + dt);
-    if (this.paths[here] > 8) speed *= 1.2;
+    const here = cj * M + ci;
+    if (u.kind === 'unit' && !this.grid[here]) this.paths[here] = Math.min(12, (this.paths[here] || 0) + dt);
+    if (this.paths[here] > 2) speed *= 1.2;
     if (this.weather === 'snow') speed *= .85;
     this.shortcut(u, u.path);
     const c = u.path[0];
     if (c === undefined) { u.path = null; return 'moving'; }
-    const p = center(c % N, (c / N) | 0);
+    const p = fineAt(c);
     // a unit that has not got anywhere for a while plans again
     if (!u.mark || this.time - u.mark.t > 1.5) { if (u.mark && u.mark.id === t.id && Math.hypot(u.x - u.mark.x, u.z - u.mark.z) < .4) u.path = null; u.mark = { t: this.time, x: u.x, z: u.z, id: t.id }; if (!u.path) return 'moving'; }
     if (this.step_(u, p.x, p.z, speed, dt)) u.path.shift();
     return 'moving';
   }
-  cellTarget(x, z) { const [i, j] = cellOf(x, z); return { id: 'c' + (j * N + i), i, j, w: 1, d: 1 }; }
+  cellTarget(x, z) { const [i, j] = fineOf(x, z); return { id: 'c' + (j * M + i), x, z, fp: [i, j, 1, 1] }; }
 
   /* ---------- choosing work ---------- */
   drop(u) {
@@ -369,7 +411,7 @@ class Game {
   station(u, type, ok) { return this.nearest(this.buildings, u, b => b.done && b.type === type && !this.claimed(u, b) && !(b.avoid > this.time) && (!ok || ok(b))); }
   need(site, r) { return (this.plan(site).cost[r] || 0) - (site.delivered[r] || 0) - (site.incoming[r] || 0); }
   ready(site) { const c = this.plan(site).cost; return Object.keys(c).every(r => (site.delivered[r] || 0) >= c[r]); }
-  open(e) { for (let j = e.j - 1; j <= e.j + e.d; j++) for (let i = e.i - 1; i <= e.i + e.w; i++) if (i >= 0 && j >= 0 && i < N && j < N && this.passable(j * N + i)) return true; return false; }
+  open(e) { const [a, b, w, d] = this.rect(e); for (let j = b - 2; j < b + d + 2; j++) for (let i = a - 2; i < a + w + 2; i++) if ((i < a || i >= a + w || j < b || j >= b + d) && i >= 0 && j >= 0 && i < M && j < M && this.passable(j * M + i)) return true; return false; }
 
   gatherTask(u, want) {
     const ok = n => !(n.avoid > this.time) && (
@@ -695,10 +737,9 @@ class Game {
   pushOut(s) {
     for (const u of this.units.concat(this.zombies)) {
       if (u.tower) continue;
-      const [i, j] = cellOf(u.x, u.z);
-      if (this.grid[j * N + i] !== s) continue;
+      if (this.at(u.x, u.z) !== s) continue;
       let best = null, bd = 1e9;
-      for (let c = 0; c < N * N; c++) if (this.passable(c)) { const p = center(c % N, (c / N) | 0), d = dist(p, u); if (d < bd) { bd = d; best = p; } }
+      for (let c = 0; c < M * M; c++) if (this.passable(c)) { const p = fineAt(c), d = dist(p, u); if (d < bd) { bd = d; best = p; } }
       if (best) { u.x = best.x; u.z = best.z; u.path = null; }
     }
   }
@@ -816,29 +857,29 @@ class Game {
     const home = z.nest && this.nodes.find(n => n.id === z.nest);
     if (home && ud > 9) {            // wanderer: drift around its nest
       if (!z.to || z.repath <= 0) { z.repath = 4 + this.rand() * 5; z.to = { x: home.x + (this.rand() - .5) * 16, z: home.z + (this.rand() - .5) * 16 }; }
-      const [i, j] = cellOf(z.to.x, z.to.z);
-      if (this.grid[j * N + i] || this.step_(z, z.to.x, z.to.z, speed * .4, dt)) z.anim = 'idle';
+      if (this.at(z.to.x, z.to.z) || this.step_(z, z.to.x, z.to.z, speed * .4, dt)) z.anim = 'idle';
       return;
     }
-    const [ci, cj] = cellOf(z.x, z.z), here = this.grid[cj * N + ci];
+    const [ci, cj] = fineOf(z.x, z.z), here = this.grid[cj * M + ci];
     let slow = 1;
     if (here && here.kind === 'building' && here.done && DEFS[here.type].trap) { const d = DEFS[here.type]; slow = d.slow || 1; z.hp -= d.hurt * dt; here.hp -= d.wear * dt; if (here.hp <= 0) this.remove(here); }
     if (z.repath <= 0 || !z.path || !z.path.length) {
       z.repath = 1.6 + this.rand();
       const target = ud < 14 ? this.cellTarget(u.x, u.z) : this.stores;
-      z.path = this.astar(ci, cj, (i, j) => i >= target.i - 1 && i <= target.i + target.w && j >= target.j - 1 && j <= target.j + target.d,
-        (i, j) => Math.hypot(i - target.i, j - target.j),
-        c => { const e = this.grid[c]; if (!e) return 0; if (e.kind === 'node') return e.stump || e.soft || e.sapling ? 0 : -1; if (!e.done || DEFS[e.type].trap || e.type === 'farm' || e.type === 'campfire') return 0; return 6 + e.hp / 30; }) || [];
+      const [a, b, w, d] = this.rect(target);
+      z.path = this.astar(ci, cj, (i, j) => i >= a - 2 && i < a + w + 2 && j >= b - 2 && j < b + d + 2,
+        (i, j) => Math.hypot(i - a - w / 2, j - b - d / 2),
+        c => { const e = this.grid[c]; if (!e) return this.passable(c) ? 0 : -1; if (e.kind === 'node') return e.stump || e.soft || e.sapling ? 0 : -1; if (!e.done || DEFS[e.type].trap || e.type === 'farm' || e.type === 'campfire') return 0; return 6 + e.hp / 30; }) || [];
     }
     while (z.path.length > 1) {        // cut corners over open ground only, so walls still get attacked
-      const q = center(z.path[1] % N, (z.path[1] / N) | 0);
+      const q = fineAt(z.path[1]);
       if (this.grid[z.path[0]] || this.grid[z.path[1]] || !this.clear(z.x, z.z, q.x, q.z, .3)) break; z.path.shift();
     }
     const c = z.path[0];
     if (c === undefined) { if (u) this.step_(z, u.x, u.z, speed * slow * .7, dt); return; }
-    const e = this.grid[c], p = center(c % N, (c / N) | 0);
+    const e = this.grid[c], p = fineAt(c);
     if (e && e.kind === 'building' && e.done && (DEFS[e.type].solid || DEFS[e.type].gate)) {
-      if (Math.hypot(p.x - z.x, p.z - z.z) > 1.55) { this.step_(z, p.x, p.z, speed * slow, dt); return; }
+      if (Math.hypot(p.x - z.x, p.z - z.z) > .85) { this.step_(z, p.x, p.z, speed * slow, dt); return; }
       z.yaw = Math.atan2(p.x - z.x, p.z - z.z); z.anim = 'attack'; e.hp -= s.dps * dt;
       if (e.hp <= 0) {
         if (e === this.stores) { e.hp = DEFS.stores.hp; for (const k in this.res) this.res[k] = Math.floor(this.res[k] * .7); this.say('Zombies broke into the stores. Supplies were lost.', 'bad'); }
@@ -858,8 +899,7 @@ class Game {
       d.to = { x: Math.max(-N + 1, Math.min(N - 1, d.x + Math.cos(a) * 6)), z: Math.max(-N + 1, Math.min(N - 1, d.z + Math.sin(a) * 6)) };
     }
     if (!d.to) return;
-    const [i, j] = cellOf(d.to.x, d.to.z);
-    if (this.grid[j * N + i] || this.step_(d, d.to.x, d.to.z, scared ? 3 : .8, dt)) d.to = null;
+    if (this.at(d.to.x, d.to.z) || this.step_(d, d.to.x, d.to.z, scared ? 3 : .8, dt)) d.to = null;
   }
 
   /* ---------- power ---------- */
@@ -889,14 +929,14 @@ class Game {
 
   /* Places a run of 1x1 pieces; returns how many went down. */
   placeRun(type, cells, rot) { let n = 0; for (const [i, j] of cells) if (this.place(type, i, j, rot)) n++; return n; }
-  /* Cells of a dragged line: straight along the longer side, then the turn. */
-  runCells(a, b) {
-    const out = [], di = b[0] - a[0], dj = b[1] - a[1], xFirst = Math.abs(di) >= Math.abs(dj);
-    let i = a[0], j = a[1]; out.push([i, j]);
-    const walkI = () => { while (i !== b[0]) { i += Math.sign(di); out.push([i, j]); } };
-    const walkJ = () => { while (j !== b[1]) { j += Math.sign(dj); out.push([i, j]); } };
-    if (xFirst) { walkI(); walkJ(); } else { walkJ(); walkI(); }
-    return out;
+  /* Spots for a dragged repeat, a footprint (plus a gap) apart. Walls run along the longer side then turn; other things fill the block. */
+  runCells(a, b, size = [1, 1], block = false) {
+    const di = b[0] - a[0], dj = b[1] - a[1], ni = Math.floor(Math.abs(di) / size[0] + 1e-6), nj = Math.floor(Math.abs(dj) / size[1] + 1e-6);
+    const x = k => a[0] + Math.sign(di) * size[0] * k, y = k => a[1] + Math.sign(dj) * size[1] * k, out = [];
+    if (block) { for (let q = 0; q <= nj; q++) for (let p = 0; p <= ni; p++) out.push([x(p), y(q)]); }
+    else if (Math.abs(di) >= Math.abs(dj)) { for (let p = 0; p <= ni; p++) out.push([x(p), y(0)]); for (let q = 1; q <= nj; q++) out.push([x(ni), y(q)]); }
+    else { for (let q = 0; q <= nj; q++) out.push([x(0), y(q)]); for (let p = 1; p <= ni; p++) out.push([x(p), y(nj)]); }
+    return out.slice(0, 60);
   }
 
   /* ---------- expeditions ---------- */
@@ -1002,7 +1042,7 @@ class Game {
   save() {
     const strip = (o, ...keys) => { const c = Object.assign({}, o); for (const k of keys) delete c[k]; return c; };
     const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null, inside: false });
-    const data = { v: 3 };
+    const data = { v: 4 };
     for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed']) data[k] = this[k];
     data.buildings = this.buildings.map(b => Object.assign(strip(b, 'avoid', 'open'), { incoming: {} }));
     data.nodes = this.nodes.map(n => strip(n, 'avoid'));
@@ -1015,7 +1055,8 @@ class Game {
   }
   restore(json) {
     const d = typeof json === 'string' ? JSON.parse(json) : json;
-    if (d.v !== 2 && d.v !== 3) throw new Error('unknown save version');
+    if (![2, 3, 4].includes(d.v)) throw new Error('unknown save version');
+    if (d.v < 4) d.paths = {};
     const order = d.order; delete d.order;
     Object.assign(this, d);
     for (const z of this.zombies) z.path = null;
@@ -1026,6 +1067,6 @@ class Game {
   }
 }
 
-const api = { Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
+const api = { F, M, FINE, fineOf, fineAt, snapQ, Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
 if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); require('./mapgen.js')(api); require('./flock.js')(api); } else root.Sim = api;
 })(this);

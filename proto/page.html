@@ -33,8 +33,8 @@ button span{display:block;font-size:12px;color:var(--mute)}
 #buildPanel{position:absolute;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:58px;display:flex;flex-direction:column;gap:4px}
 #buildTabs,#buildList{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
 #buildList button{flex:0 0 auto;text-align:left;min-width:100px}
-#placeBar{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
-#placeBar button{min-height:46px;min-width:76px;font-weight:700}
+#placeBar{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100% - 16px);gap:6px;white-space:nowrap}
+#placeBar button{min-height:46px;min-width:64px;font-weight:700}
 #placeNote{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(520px,80%);background:var(--panel);border-radius:4px;padding:4px 10px;font-size:12px;text-align:center;pointer-events:none}
 #bPlace{background:var(--leaf);color:var(--ink);border-color:var(--leaf)}
 .drawer{position:absolute;top:8px;right:max(8px,env(safe-area-inset-right,0px));bottom:58px;width:min(300px,70%);overflow-y:auto;background:var(--panel);border-radius:6px;padding:10px 12px;z-index:2}
@@ -60,6 +60,16 @@ button.danger{color:var(--blood)}
 .card button{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700;min-width:130px;margin-right:6px}
 #portrait{display:none}
 @media (orientation:portrait) and (max-width:600px){body:not(.anyway) #portrait{display:flex;z-index:9;background:var(--ink)}}
+@media (orientation:portrait){
+  #res{grid-template-columns:repeat(4,auto)}
+  #cmd{flex-wrap:wrap;right:max(8px,env(safe-area-inset-right,0px));justify-content:center}
+  #cmd button{flex:1 0 auto}
+  #turn{bottom:108px;left:max(8px,env(safe-area-inset-left,0px));right:auto}
+  #buildPanel,#placeBar{bottom:160px}
+  #placeNote{bottom:264px}
+  .drawer{top:auto;max-height:55%;bottom:110px;width:min(320px,88%)}
+  #info{max-height:45%;bottom:160px}
+}
 @media (max-width:760px){#res{grid-template-columns:repeat(6,auto)}#res div{min-width:38px;padding:2px 4px}#clock .status{flex-direction:column;gap:0;align-items:flex-end}#turn button{min-width:40px}#cmd button{padding:4px 6px;font-size:13px}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;700&family=Barlow+Condensed:wght@700&display=swap">
@@ -99,7 +109,7 @@ button.danger{color:var(--blood)}
   <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bOrders">Orders</button><button id="bMenu">Menu</button><button id="bTrade" hidden>Trade</button><button id="bVisit" hidden>Visitor</button></div>
   <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
   <div id="placeNote" role="status" hidden></div>
-  <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bDone">Done</button></div>
+  <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bThree">Place ×3</button><button id="bRow">Drag: move</button><button id="bGap">Gap 0 m</button><button id="bDone">Done</button></div>
   <div class="screen" id="intro"><div class="card">
     <h1>Holdout Camp</h1>
     <p>You command the camp. Your survivors work on their own.</p>

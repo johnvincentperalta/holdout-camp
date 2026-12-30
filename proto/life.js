@@ -249,7 +249,7 @@ P.lifeDawn = function () {
   if (this.trader) this.say('A trading caravan has arrived. Tap Trade to see the offer.', 'good');
 };
 P.roomForTree = function (i, j) {
-  for (let y = j - 1; y <= j + 1; y++) for (let x = i - 1; x <= i + 1; x++) if (x >= 0 && y >= 0 && x < N && y < N) { const e = this.grid[y * N + x]; if (e && e.kind === 'building') return false; }
+  for (let y = j - 1; y <= j + 1; y++) for (let x = i - 1; x <= i + 1; x++) if (x >= 0 && y >= 0 && x < N && y < N) { const e = this.tile(x, y); if (e && e.kind === 'building') return false; }
   return true;
 };
 P.sapling = function (i, j) { return this.addNode('tree', i, j, 1, 1, { amount: 0, max: 12, sapling: 3 }); };
