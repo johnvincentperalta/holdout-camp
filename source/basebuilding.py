@@ -7,7 +7,7 @@ from environment import tuft
 B = []
 def asset(name, folder, fn, cs='box', **kw):
     def make(lod):
-        r = rng(name); out = fn(r,lod)
+        r = rng(name); out = hard(folder, lod, lambda: fn(r,lod))
         m, parts = out if isinstance(out,tuple) else (out,[])
         c = cs() if callable(cs) else cs
         return Asset(name,'BaseBuildingPack02/'+folder,m,c,parts=parts,**kw)
@@ -132,6 +132,11 @@ def corrugated(r,l,L=G):
     n = 5 if l else 10
     m = sum(box(L/n*.8,WALL_H,.1,'metal' if i%2 else 'metal_d',x=-L/2+L*(i+.5)/n,z=.04 if i%2 else -.02) for i in range(n))
     for y in (.25,WALL_H-.35): m += box(L,.1,.06,'metal_d',y=y,z=-.1)
+    m += box(L,.09,.2,'metal_l',y=WALL_H-.01)
+    for x in (-L/2+.06,L/2-.06): m += box(.12,WALL_H+.08,.22,'metal_d',x=x)
+    if not l:
+        for i in range(n):
+            for y in (.3,WALL_H-.3): m += bolt(-L/2+L*(i+.5)/n,y,.09 if i%2 else .03,.024,'metal_l',d=.022)
     return m
 def hazard(x0,x1,y0,h,z):
     n = max(2,int((x1-x0)/.25)); w = (x1-x0)/n; m = Mesh()
@@ -145,6 +150,12 @@ def panel(r,l,stripe=False,L=G,H=2.2):
     for x in (-L/2+.1,L/2-.1): m += box(.2,H+.12,.3,'metal_d',x=x)
     for s in (1,-1):
         m += box(L-.2,.06,.02,'concrete_d',y=H*.45,z=s*.095)
+    m += box(L-.18,.24,.3,'concrete_d') + box(L-.16,.12,.26,'concrete_d',y=H-.04)
+    for x in (-L/2+.1,L/2-.1):
+        m += box(.26,.08,.36,'metal',x=x,y=H+.12)
+        if not l: m += sum((bolt(x,y,.15,axis=2) for y in (.4,H*.5,H-.3)), Mesh())
+    if not l:
+        for x in (-L*.36,0,L*.36): m += bolt(x,H*.72,.09,.028,'concrete_d',d=.012) + bolt(x,H*.24,.09,.028,'concrete_d',d=.012)
     if stripe: m += hazard(-L/2+.2,L/2-.4,H-.55,.35,.09)
     elif not l:
         for x in (-L/4,L/4): m += box(.04,H*.45,.02,'concrete_d',x=x,z=.095)
@@ -277,6 +288,10 @@ def tower(tier):
         for i in range(1,int(deck/.32)):
             t = i*.32/deck; z = W/2+.45-.35*t
             m += box(.6,.05,.06,c2,y=i*.32,z=z)
+        for sx in (-1,1):
+            for sz in (-1,1):
+                m += box(.34,.09,.34,'metal_d' if tier == 3 else 'stone_d',x=sx*(W/2-.15),z=sz*(W/2-.15))
+                if tier == 3 and not l: m += box(.3,.34,.04,'metal_l',x=sx*(W/2-.15),y=deck-.52,z=sz*(W/2-.03)) + bolt(sx*(W/2-.15),deck-.35,sz*(W/2-.03)+.02*sz,axis=2,d=.03*sz)
         if tier == 3: m += box(.34,.24,.24,'black',x=W/2,y=deck+1.0,z=W/2+.12) + box(.28,.18,.02,'flame_c',x=W/2,y=deck+1.03,z=W/2+.25)
         return m
     def c():
@@ -401,6 +416,13 @@ def warehouse(r,l):
     m += box(2.2,2.2,.1,'metal_d',x=-.8,z=d/2+.04) + sum(box(2.0,.16,.12,'metal',x=-.8,y=i*.21+.05,z=d/2+.04) for i in range(10))
     m += window(1.7,1.4,d/2+.07) + box(w+.2,.18,d+.2,'metal_d',y=h)
     roof = gable(r,l,w+.3,d+.5,.9).move(0,h+.1,0)
+    m += box(w+.14,.22,d+.14,'concrete_d')
+    for x in (-w/2,w/2):
+        for z in (-d/2,d/2): m += box(.3,h,.3,'metal_d',x=x,z=z)
+    for x in (-1.98,.38): m += box(.14,2.36,.16,'metal_d',x=x,z=d/2+.06) + box(.24,.24,.24,'hazard',x=x,z=d/2+.16)
+    m += box(2.6,.2,.24,'metal_d',x=-.8,y=2.26,z=d/2+.08)
+    if not l:
+        for x in (-1.8,0,1.8): m += cyl(.2,.3,'metal_d',n=8,x=x,y=h+.82) + cyl(.3,.08,'metal_l',.12,8,x=x,y=h+1.12)
     return m + Mesh(roof.v, np.full(roof.tris,IDX['metal']))
 asset('SM_Warehouse_A','Shelters',warehouse,note='door on +Z',snap=True)
 def greenhouse(r,l):

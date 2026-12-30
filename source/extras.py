@@ -6,7 +6,7 @@ from lowpoly import *
 X = []
 def asset(name, folder, pack='SurvivalPack03'):
     def deco(fn):
-        def make(lod): return Asset(name, pack+'/'+folder, fn(rng(name),lod), 'box', snap=False)
+        def make(lod): return Asset(name, pack+'/'+folder, hard(folder, lod, lambda: fn(rng(name),lod)), 'box', snap=False)
         X.append(make); return fn
     return deco
 

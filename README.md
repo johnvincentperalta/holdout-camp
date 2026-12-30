@@ -28,3 +28,5 @@ Generated files (`out/`, `characters_out/`, `proto/holdout.html`) are not commit
 
 ## Not done yet
 Sound, tutorial, further balance tuning, real-phone testing, engine import, native Android and iOS builds.
+
+- [Rework: map generation, shadows, physics, structures, flocking, animation](docs/rework.md)

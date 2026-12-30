@@ -77,9 +77,33 @@ def hull(pts, color, top=None):
         C.append(col(top) if top and n[1]/np.linalg.norm(n) > .85 else col(color))
     return Mesh(V,C)
 
+BEVEL = 0.0     # chamfer width for box(); hard() switches it on while a structure is built
+
 def box(w,h,d,color,x=0,y=0,z=0,top=None):
-    """x,z = centre; y = bottom."""
+    """x,z = centre; y = bottom. Thick enough boxes get chamfered edges while BEVEL is set."""
+    if BEVEL and min(w,h,d) >= .09:
+        b = min(BEVEL, min(w,h,d)*.22); pts = []
+        for sx in (-1,1):
+            for sy in (-1,1):
+                for sz in (-1,1):
+                    c = [x+sx*w/2, y+h/2+sy*h/2, z+sz*d/2]
+                    for keep in range(3):   # each corner becomes three points, one on each face that met there
+                        pts.append([v if k == keep else v-(sx,sy,sz)[k]*b for k,v in enumerate(c)])
+        return hull(pts, color, top)
     return hull([[x+sx*w/2, y+sy*h, z+sz*d/2] for sx in (-1,1) for sy in (0,1) for sz in (-1,1)], color, top)
+
+SOFT = {'Animals','Scenery','Wildlife'}     # asset folders that keep plain edges
+def hard(folder, lod, fn, width=.028):
+    """Build a structure with hard-surface edges (full detail model only; collision stays simple)."""
+    global BEVEL
+    BEVEL = 0.0 if lod or folder.split('/')[0] in SOFT else width
+    try: return fn()
+    finally: BEVEL = 0.0
+
+def bolt(x,y,z,r=.035,color='metal_l',axis=2,d=.03):
+    """A six-sided rivet head standing proud of a face."""
+    p = [x,y,z]; q = list(p); q[axis] += d
+    return beam(p,q,r,color,r*.8,n=6)
 
 def ring(c, axis, r, n, phase=0):
     axis = np.asarray(axis,float); axis /= np.linalg.norm(axis)

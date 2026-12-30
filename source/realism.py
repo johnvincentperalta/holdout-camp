@@ -5,7 +5,7 @@ from lowpoly import *
 R = []
 def asset(name, folder):
     def deco(fn):
-        R.append(lambda lod, fn=fn: Asset(name, 'RealismPack04/'+folder, fn(rng(name)), 'box', snap=False)); return fn
+        R.append(lambda lod, fn=fn: Asset(name, 'RealismPack04/'+folder, hard(folder, lod, lambda: fn(rng(name))), 'box', snap=False)); return fn
     return deco
 def posts(w, d, h, c='wood_d', t=.1):
     return sum((box(t, h, t, c, x=sx*w/2, z=sz*d/2) for sx in (-1,1) for sz in (-1,1)), Mesh())

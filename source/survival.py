@@ -7,7 +7,7 @@ S = []
 def asset(name, folder, note=''):
     def deco(fn):
         def make(lod):
-            return Asset(name,'SurvivalPack03/'+folder, fn(rng(name),lod), 'none' if folder == 'Wildlife' else 'box', note=note, snap=False)
+            return Asset(name,'SurvivalPack03/'+folder, hard(folder, lod, lambda: fn(rng(name),lod)), 'none' if folder == 'Wildlife' else 'box', note=note, snap=False)
         S.append(make); return fn
     return deco
 
@@ -53,6 +53,10 @@ def genset(m=Mesh()):
     m = box(1.3,.12,.8,'black') + box(1.2,.55,.7,'hazard',y=.12) + box(.5,.35,.04,'metal_d',x=-.25,y=.22,z=.36)
     m += box(1.24,.1,.74,'black',y=.67) + cyl(.12,.14,'metal',n=8,x=.3,y=.77) + box(.2,.12,.03,'red',x=.3,y=.45,z=.36)
     for x in (-.62,.62): m += box(.06,.8,.06,'metal_d',x=x,z=.38) + box(.06,.8,.06,'metal_d',x=x,z=-.38)
+    for i in range(5): m += box(.04,.34,.03,'black',x=.3+i*.07,y=.24,z=-.36)
+    for i in range(4): m += box(.44,.025,.03,'metal_l',x=-.25,y=.27+i*.075,z=.385)
+    m += beam([-.45,.72,-.15],[-.45,1.12,-.15],.06,'rust',n=8) + beam([-.45,1.1,-.15],[-.62,1.18,-.15],.075,'black',n=8)
+    for x in (-.5,.5): m += box(.14,.1,.9,'metal_d',x=x)
     return m + box(1.3,.05,.05,'metal_d',y=.8,z=.38) + box(1.3,.05,.05,'metal_d',y=.8,z=-.38)
 asset('SM_Generator_A','Power')(lambda r,l: genset())
 @asset('SM_SolarPanel_A','Power')
@@ -99,6 +103,11 @@ def _(r,l):
 @asset('SM_Turret_A','Defense')
 def _(r,l):
     m = sum(beam([.6*math.cos(a),0,.6*math.sin(a)],[0,.8,0],.06,'metal_d') for a in (0,2.09,4.19)) + cyl(.12,.45,'metal',n=8,y=.7)
+    for a in (0,2.09,4.19):
+        x,z = .6*math.cos(a), .6*math.sin(a); m += box(.24,.07,.24,'metal',x=x,z=z) + bolt(x,.07,z,.04,'metal_l',axis=1)
+    for s in (-1,1): m += box(.22,.46,.09,'metal',x=s*.23,y=1.08,z=.34)
+    m += box(.26,.28,.34,'canvas_d',x=-.34,y=1.02) + sum((box(.05,.04,.09,'hazard',x=-.24+i*.035,y=1.31+i*.012,z=.05) for i in range(4)), Mesh())
+    m += cyl(.19,.1,'metal_d',n=10,y=1.02) + beam([0,1.3,1.02],[0,1.3,1.2],.095,'metal_d',n=8)
     return m + box(.4,.32,.55,'metal_d',y=1.12) + beam([0,1.3,.25],[0,1.3,1.1],.06,'black',n=6) + box(.24,.24,.3,'hazard',x=.3,y=1.12) + box(.08,.1,.14,'red',y=1.44,z=.1)
 
 @asset('SM_Scarecrow_A','Farming')
