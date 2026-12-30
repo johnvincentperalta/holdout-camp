@@ -1,28 +1,28 @@
 {
  "idle": {
   "Camps that fell (%)": 36.7,
-  "People alive at the end (median)": 2,
-  "People lost (mean)": 12.2,
+  "People alive at the end (median)": 3,
+  "People lost (mean)": 9.6,
   "First death on day (median)": 4,
-  "Zombies stopped (mean)": 99.1,
+  "Zombies stopped (mean)": 77.2,
   "Buildings finished (mean)": 0,
   "Food in store at the end (median)": 148,
-  "Water in store at the end (median)": 40.5,
-  "Lost in the day-5 siege (mean)": 0.7,
-  "Lost in the day-10 siege (mean)": 1.6,
-  "Lost in the day-15 siege (mean)": 1.2
+  "Water in store at the end (median)": 30,
+  "Lost in the day-5 siege (mean)": 0.5,
+  "Lost in the day-10 siege (mean)": 1.5,
+  "Lost in the day-15 siege (mean)": 0.8
  },
  "defender": {
   "Camps that fell (%)": 0,
-  "People alive at the end (median)": 7,
-  "People lost (mean)": 9.9,
+  "People alive at the end (median)": 10.5,
+  "People lost (mean)": 8.8,
   "First death on day (median)": 5,
-  "Zombies stopped (mean)": 179.4,
-  "Buildings finished (mean)": 60.4,
+  "Zombies stopped (mean)": 164.2,
+  "Buildings finished (mean)": 63.9,
   "Food in store at the end (median)": 148,
-  "Water in store at the end (median)": 48.5,
+  "Water in store at the end (median)": 58.5,
   "Lost in the day-5 siege (mean)": 0.6,
-  "Lost in the day-10 siege (mean)": 1.2,
+  "Lost in the day-10 siege (mean)": 0.9,
   "Lost in the day-15 siege (mean)": 0.9
  }
 }
