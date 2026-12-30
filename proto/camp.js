@@ -137,6 +137,11 @@ wrap('choose', function (base, u) {
     const dummy = this.station(u, 'dummy'); if (dummy) return { type: 'train', target: dummy, timer: 0 };
   }
   if (!u.carry && u.job === 'hunter' && this.res.food < this.cap() && this.rand() < .5) { const dock = this.station(u, 'dock'); if (dock) return { type: 'fish', target: dock, timer: 0 }; }
+  // medics pick wild herbs when the chest runs low
+  if (!u.carry && !this.night && u.job === 'medic' && this.res.meds < 8 && !this.units.some(o => o.hp < 80 || o.sick > 0 || o.bleed > 0)) {
+    const herb = this.nearest(this.nodes, u, n => n.type === 'herb' && !this.claimed(u, n) && !this.guarded(n));
+    if (herb) return { type: 'gather', target: herb, res: 'meds', timer: 0 };
+  }
   return base(u);
 });
 wrap('runTask', function (base, u, dt) {
@@ -222,7 +227,7 @@ wrap('lifeDawn', function (base) {
   for (const c of this.buildings.filter(b => b.done && b.type === 'composter'))
     for (const b of this.buildings) if (DEFS[b.type].farm && dist(b, c) < 10) b.soil = Math.min(1, b.soil + .12);
   // rats
-  if (this.res.food > 90 && !has('kennel') && this.rand() < .35) { const n = Math.ceil(this.res.food * .05); this.res.food -= n; this.say('Rats ate ' + n + ' food. A dog would stop them.', 'warn'); }
+  if (this.res.food > 90 && !has('kennel') && this.rand() < .2) { const n = Math.ceil(this.res.food * .05); this.res.food -= n; this.say('Rats ate ' + n + ' food. A dog would stop them.', 'warn'); }
   // bodies near the well
   if (this.bodies.some(b => this.buildings.some(w => (w.type === 'well' || w.type === 'watertower') && dist(w, b) < 7)))
     for (const u of this.units) this.infect(u, .08, 'from fouled water');
@@ -253,7 +258,7 @@ wrap('lifeDawn', function (base) {
 });
 wrap('nightFalls', function (base) {
   base();
-  if (this.cold() && this.rand() < .55) {
+  if (this.cold() && this.rand() < .35) {
     const side = Math.floor(this.rand() * 4), e = N - 1;
     for (let k = 0; k < 3; k++) { const a = (this.rand() - .5) * 30 + k; const [x, z] = side === 0 ? [a, -e] : side === 1 ? [e, a] : side === 2 ? [a, e] : [-e, a]; this.addZombie('wolf', x, z); }
     this.say('Wolves are howling. A pack is hunting tonight.', 'bad');

@@ -8,7 +8,8 @@ let view;
 try { view = new window.View(canvas, window.MODELS); }
 catch (e) { $('nogl').hidden = false; return; }
 
-let G, speed = 1, tool = null, sel = null, clock = 0, cat = 'Shelter', squad = 3, started = false;
+let shadowsOn = true; try { shadowsOn = localStorage.getItem('holdout-camp-shadows') !== 'off'; } catch (_) { /* storage blocked */ }
+let follow = null, G, speed = 1, tool = null, sel = null, clock = 0, cat = 'Shelter', squad = 3, started = false;
 const SAVE = 'holdout-camp-save';
 const ROT = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 const cap1 = t => t[0].toUpperCase() + t.slice(1);
@@ -209,13 +210,15 @@ function claimEdge() {
 }
 function render() {
   const nt = G.night ? Math.max(nightAmount(), .15) : nightAmount();
-  view.begin(nt);
+  const light = window.FX.light(G, nt), jolt = window.FX.offset(clock);
+  view.cam.x += jolt[0]; view.cam.z += jolt[1];
+  view.begin(nt, light, window.FX.lamps(G, view.cam), clock);
   const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
   view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
   view.draw('pad', 0, -.01, 0, 0, { scale: N * CELL, tint: [...field.map((v, i) => v * (1 - nt * [.45, .4, .2][i])), 1] });
   for (const c in G.paths) if (G.paths[c] > 8 && !G.grid[c]) { const p = center(c % N, (c / N) | 0); view.draw('pad', p.x, 0, p.z, 0, { scale: 1.5, tint: [.62 - nt * .3, .5 - nt * .25, .3 - nt * .1, 1] }); }
   view.blend(true);
-  const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .28 });
+  const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .14 });
   for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
   for (const u of G.units) if (!u.tower && !u.inside) shadow(u.x, u.z, .42);
   if (nt > .3) for (const b of G.buildings) if (b.done && G.occupied(b)) view.draw('disc', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.45, alpha: .3, tint: [1, .78, .3, 1] });
@@ -223,8 +226,50 @@ function render() {
   for (const d of G.deer) shadow(d.x, d.z, .6);
   if (sel && !sel.gone) view.draw('disc', sel.x, .04, sel.z, 0, { scale: sel.kind === 'unit' ? .8 : Math.max(sel.w, sel.d) * 1.3, alpha: .6, tint: [.95, .72, .1, 1] });
   if (G.order && !G.order.gone) view.draw('disc', G.order.x, .05, G.order.z, 0, { scale: 4 + Math.sin(clock * 5) * .4, alpha: .5, tint: [1, .25, .15, 1] });
+  window.FX.ground(view);
+  if (sel && sel.kind === 'unit' && !sel.inside) route(sel);
   view.blend(false);
 
+  if (shadowsOn) { view.shadows(true, light.shadow); scene(); view.shadows(false); }
+  scene();
+  window.FX.collapsing(view, drawBuilding);
+  window.FX.birds(view, clock);
+
+  view.blend(true);
+  window.FX.particles(view);
+  for (const b of G.buildings) {
+    if (b.done) continue;
+    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .35, tint: [.95, .72, .1, 1] }); }
+    drawBuilding(b.type, b, { alpha: .22 });
+  }
+  if (tool) {
+    const def = DEFS[tool.type], w = tool.rot % 2 ? def.d : def.w, d = tool.rot % 2 ? def.w : def.d, c = center(tool.i, tool.j, w, d);
+    const cells = tool.run || [[tool.i, tool.j]];
+    for (const [ci, cj] of cells) {
+      const ok = G.canPlace(tool.type, ci, cj, tool.rot, tool.moving), at = tool.run ? center(ci, cj) : c;
+      const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
+      for (let j = 0; j < (tool.run ? 1 : d); j++) for (let i = 0; i < (tool.run ? 1 : w); i++) { const p = center(ci + i, cj + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
+      const turn = tool.run && tool.run.length > 1 ? (cells[0][1] === cells[cells.length - 1][1] ? 0 : 1) : tool.rot;
+      drawBuilding(tool.type, { ...at, i: ci, j: cj, rot: turn, stage: 0 }, { alpha: .65, tint });
+    }
+    if (def.range) ring(c.x, c.z, def.range, [.95, .9, .4, 1]);
+  } else if (sel && !sel.gone && sel.kind === 'building' && DEFS[sel.type].range) ring(sel.x, sel.z, DEFS[sel.type].range, [.95, .9, .4, 1]);
+  view.blend(false);
+  if (tool) claimEdge();
+  labels();
+  view.cam.x -= jolt[0]; view.cam.z -= jolt[1];
+}
+/* the way the chosen survivor is walking */
+function route(u) {
+  let x = u.x, z = u.z;
+  for (const c of (u.path || []).slice(0, 40)) {
+    const p = center(c % N, (c / N) | 0), n = Math.ceil(Math.hypot(p.x - x, p.z - z) / .8);
+    for (let k = 1; k <= n; k++) view.draw('disc', x + (p.x - x) * k / n, .06, z + (p.z - z) * k / n, 0, { scale: .16, alpha: .9, tint: [.95, .72, .1, 1] });
+    x = p.x; z = p.z;
+  }
+}
+/* everything that stands on the ground; drawn once as shadows and once for real */
+function scene() {
   for (const [m, x, z, yaw] of decor) view.draw(m, x, 0, z, yaw);
   for (const n of G.nodes) drawNode(n);
   for (const b of G.buildings) {
@@ -249,27 +294,6 @@ function render() {
   fallen();
   for (const s of G.shots) for (let k = .15; k < 1; k += .2) view.draw(s.kind || 'bolt', s.a.x + (s.b.x - s.a.x) * k, s.a.y + (s.b.y - s.a.y) * k, s.a.z + (s.b.z - s.a.z) * k, 0, { glow: true });
 
-  view.blend(true);
-  for (const b of G.buildings) {
-    if (b.done) continue;
-    for (let j = 0; j < b.d; j++) for (let i = 0; i < b.w; i++) { const p = center(b.i + i, b.j + j); view.draw('pad', p.x, .05, p.z, 0, { scale: 1.9, alpha: .35, tint: [.95, .72, .1, 1] }); }
-    drawBuilding(b.type, b, { alpha: .22 });
-  }
-  if (tool) {
-    const def = DEFS[tool.type], w = tool.rot % 2 ? def.d : def.w, d = tool.rot % 2 ? def.w : def.d, c = center(tool.i, tool.j, w, d);
-    const cells = tool.run || [[tool.i, tool.j]];
-    for (const [ci, cj] of cells) {
-      const ok = G.canPlace(tool.type, ci, cj, tool.rot, tool.moving), at = tool.run ? center(ci, cj) : c;
-      const tint = ok ? [.3, 1, .35, .45] : [1, .2, .15, .6];
-      for (let j = 0; j < (tool.run ? 1 : d); j++) for (let i = 0; i < (tool.run ? 1 : w); i++) { const p = center(ci + i, cj + j); view.draw('pad', p.x, .08, p.z, 0, { scale: 1.9, alpha: .55, tint: [tint[0], tint[1], tint[2], 1] }); }
-      const turn = tool.run && tool.run.length > 1 ? (cells[0][1] === cells[cells.length - 1][1] ? 0 : 1) : tool.rot;
-      drawBuilding(tool.type, { ...at, i: ci, j: cj, rot: turn, stage: 0 }, { alpha: .65, tint });
-    }
-    if (def.range) ring(c.x, c.z, def.range, [.95, .9, .4, 1]);
-  } else if (sel && !sel.gone && sel.kind === 'building' && DEFS[sel.type].range) ring(sel.x, sel.z, DEFS[sel.type].range, [.95, .9, .4, 1]);
-  view.blend(false);
-  if (tool) claimEdge();
-  labels();
 }
 const GROUND = { Spring: [[.47, .68, .22], [.52, .74, .25]], Summer: [[.52, .66, .21], [.6, .73, .25]], Autumn: [[.58, .55, .22], [.67, .62, .26]], Winter: [[.55, .62, .48], [.66, .72, .58]], Snow: [[.82, .86, .9], [.92, .95, .98]], Dry: [[.66, .6, .28], [.76, .7, .34]] };
 function sky(w, h) {
@@ -278,6 +302,7 @@ function sky(w, h) {
     ctx.strokeStyle = 'rgba(190,215,240,.5)'; ctx.lineWidth = 1; ctx.beginPath();
     for (let i = 0, n = G.weather === 'storm' ? 230 : 120; i < n; i++) { const x = (i * 97.3 + t * 90) % (w + 60) - 30, y = (i * 53.7 + t * 620) % h; ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 14); }
     ctx.stroke();
+    if (G.weather === 'storm' && t % 7 < .22) window.FX.bolt(ctx, w, h, t);
     if (G.weather === 'storm' && t % 7 < .12) { ctx.fillStyle = 'rgba(235,240,255,.35)'; ctx.fillRect(0, 0, w, h); }
   } else if (G.weather === 'snow') {
     ctx.fillStyle = 'rgba(255,255,255,.9)';
@@ -290,6 +315,8 @@ function labels() {
   if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) { overlay.width = w * dpr; overlay.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
   sky(w, h);
+  window.FX.overlay(ctx, view, G, w, h, clock);
+  if ($('buildPanel').hidden && !tool && PANELS.every(id => $(id).hidden)) window.FX.minimap(ctx, view, G, w, h);
   const bar = (x, y, z, f, color) => { const p = view.project(x, y, z); ctx.fillStyle = 'rgba(15,20,16,.75)'; ctx.fillRect(p.x - 16, p.y, 32, 5); ctx.fillStyle = color; ctx.fillRect(p.x - 15, p.y + 1, 30 * Math.max(0, Math.min(1, f)), 3); };
   for (const b of G.buildings) {
     const def = DEFS[b.type];
@@ -446,7 +473,7 @@ function statsPanel() {
 function infoPanel() {
   if (!sel || sel.gone || sel.away) { sel = null; $('info').hidden = true; return; }
   let h;
-  if (sel.kind === 'unit') h = `<h2>${sel.name}</h2>${about(sel)}<p>${doing(sel)}${sel.carry ? ', holding ' + sel.carry.n + ' ' + sel.carry.res : ''}</p><p>Health ${Math.round(sel.hp)} · Food ${Math.round(sel.hunger)} · Water ${Math.round(sel.thirst)} · Energy ${Math.round(sel.energy)}</p>${jobSelect(sel)}`;
+  if (sel.kind === 'unit') h = `<h2>${sel.name}</h2>${about(sel)}<p>${doing(sel)}${sel.carry ? ', holding ' + sel.carry.n + ' ' + sel.carry.res : ''}</p><p>Health ${Math.round(sel.hp)} · Food ${Math.round(sel.hunger)} · Water ${Math.round(sel.thirst)} · Energy ${Math.round(sel.energy)}</p>${jobSelect(sel)}<button data-act="follow" aria-pressed="${follow === sel}">Follow</button>`;
   else if (sel.type === 'tree') h = `<h2>${sel.stump ? 'Stump' : sel.sapling ? 'Sapling' : 'Tree'}</h2><p>${sel.stump ? 'A worker can dig it out. You can also build straight over it.' : sel.sapling ? 'Grows in ' + sel.sapling + (sel.sapling === 1 ? ' day.' : ' days.') : sel.amount + ' wood left.'}</p>${sel.stump ? `<button data-act="clear" aria-pressed="${!!sel.marked}">${sel.marked ? 'Marked for clearing' : 'Clear it next'}</button>` : ''}`;
   else if (sel.type === 'nest') h = `<h2>Zombie nest</h2><p>Condition ${Math.ceil(sel.hp)}/${sel.maxHp}<br>Each nest makes the night waves bigger.</p><button data-act="attack" aria-pressed="${G.order === sel}">${G.order === sel ? 'Call off the attack' : 'Send soldiers'}</button><p class="note">Soldiers ready: ${G.units.filter(u => u.job === 'soldier').length}. Change jobs under People. They attack by day.</p>`;
   else if (sel.type === 'ruin') h = `<h2>${({ house: 'Abandoned house', factory: 'Old factory', bunker: 'Military bunker' })[sel.ruin]}</h2><p>Left to scavenge:<br>${Object.entries(sel.loot).filter(([, n]) => n > 0).map(([r, n]) => n + ' ' + r).join(', ') || 'Nothing'}</p>${G.guarded(sel) ? '<p class="note">A nest is too close. Clear it first.</p>' : ''}`;
@@ -500,6 +527,7 @@ function refresh() {
   $('bVisit').hidden = !G.stranger;
   $('bTrade').hidden = !G.trader;
   $('bAuto').setAttribute('aria-pressed', G.autoClear);
+  $('bShadows').setAttribute('aria-pressed', shadowsOn);
   $('sky').textContent = G.season() + (G.weather === 'clear' ? '' : ', ' + (G.weather === 'drought' ? 'dry heat' : G.weather));
   if (!$('info').hidden) infoPanel();
   placeInfo();
@@ -517,7 +545,7 @@ function save() {
 }
 function stored() { try { const s = localStorage.getItem(SAVE); return s ? new Game(0, s) : null; } catch (_) { return null; } }
 function open_(game) {
-  G = game; sel = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); corpses = [];
+  G = game; sel = null; follow = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); corpses = [];
   view.cam = { x: 0, z: 1, zoom: 15, yaw: 0.7 }; window.game = G;
 }
 function begin(game) { open_(game); started = true; speed = 1; pressSpeed(); $('intro').hidden = true; }
@@ -547,6 +575,7 @@ document.addEventListener('click', ev => {
     if (d.act === 'autojobs') { G.autoJobs = !G.autoJobs; if (G.autoJobs) G.balanceJobs(); }
     if (d.act === 'welcome' || d.act === 'refuse') { G.welcome(d.act === 'welcome'); refresh(); return show(null); }
     if (d.act === 'crop') { G.nextCrop(sel); toast(G.crop(sel).name + ' it is.', 'good'); }
+    if (d.act === 'follow') follow = follow === sel ? null : sel;
     if (d.act === 'attack') G.order = G.order === sel ? null : sel;
     if (d.act === 'priority') sel.priority = !sel.priority;
     if (d.act === 'upgrade') G.upgrade(sel);
@@ -562,6 +591,7 @@ document.addEventListener('click', ev => {
     case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.last = null; tool.run = null; clamp(); placeInfo(); break;
     case 'bPlace': confirmPlace(); break;
     case 'bDone': setTool(null); break;
+    case 'bShadows': shadowsOn = !shadowsOn; try { localStorage.setItem('holdout-camp-shadows', shadowsOn ? 'on' : 'off'); } catch (_) { /* ignore */ } refresh(); break;
     case 'bAuto': G.autoClear = !G.autoClear; refresh(); break;
     case 'bLeft': view.cam.yaw -= Math.PI / 4; break;
     case 'bRight': view.cam.yaw += Math.PI / 4; break;
@@ -609,7 +639,7 @@ canvas.addEventListener('pointermove', e => {
   }
   if (!gesture.start) return;
   if (!gesture.moved && Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) < 9) return;
-  gesture.moved = true;
+  gesture.moved = true; follow = null;
   if (gesture.ghost && tool) {
     const g = view.ground(p.x, p.y); moveGhost(g.x, g.z); tool.last = null;
     tool.run = gesture.from ? G.runCells(gesture.from, [tool.i, tool.j]) : null;
@@ -626,6 +656,7 @@ function up(e) {
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomTo(view.cam.zoom * (e.deltaY > 0 ? 1.1 : 1 / 1.1)); }, { passive: false });
 function tap(p) {
+  if (!tool && PANELS.every(id => $(id).hidden)) { const m = window.FX.mapTap(p.x, p.y, canvas.clientWidth, canvas.clientHeight); if (m) { follow = null; view.cam.x = m.x; view.cam.z = m.z; return; } }
   const g = view.ground(p.x, p.y);
   if (tool) { tool.run = null; moveGhost(g.x, g.z); tool.last = null; placeInfo(); return; }
   let best = null, bd = 30;
@@ -648,6 +679,9 @@ function frame(now) {
   }
   for (const e of G.events.splice(0)) toast(e.text, e.tone);
   if (G.over && $('over').hidden) { save(); $('over').hidden = false; $('overText').textContent = `The camp held out until day ${G.day}. ${G.kills} zombies stopped, ${G.built} buildings finished.`; }
+  if (follow && (follow.gone || !G.units.includes(follow))) follow = null;
+  if (follow) { view.cam.x += (follow.x - view.cam.x) * Math.min(1, real * 5); view.cam.z += (follow.z - view.cam.z) * Math.min(1, real * 5); }
+  window.FX.update(G, view, $('intro').hidden ? real * speed : real, clock);
   render();
   if ((ui += real) > .25) { ui = 0; refresh(); }
   requestAnimationFrame(frame);

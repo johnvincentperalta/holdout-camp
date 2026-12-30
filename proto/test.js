@@ -137,6 +137,14 @@ g = clean(23); const sc = g.addZombie('screamer', g.units[0].x + 3, g.units[0].z
 g = clean(24); g.units.length = 1; g.res.meds = 0; g.units[0].bleed = 60; const h0 = g.units[0].hp = 90; run(g, 10); assert(g.units[0].hp < h0 && g.units[0].bleed < 60, 'bleeding');
 g = clean(25); g.autoJobs = true; g.res.food = 0; const f0 = g.units.filter(u => u.job === 'farmer').length; g.balanceJobs(); assert(g.units.filter(u => u.job === 'farmer').length === f0 + 1, 'auto jobs');
 g.say('note', ''); assert(g.log.some(e => e.text === 'note'), 'chronicle'); run(new Game(0, g.save()), 20);
+// foraging: mushrooms feed, medics pick herbs
+for (const [type, res, job] of [['mushroom', 'food', 'gatherer'], ['herb', 'meds', 'medic']]) {
+  g = clean(31); const u = g.units[2]; g.units.length = 0; g.units.push(u); g.setJob(u, job); g.res[res] = 0;
+  while (!g.nodes.some(n => n.type === type && !g.guarded(n))) g.forage(type, 1, 2);
+  const n = g.nodes.find(n => n.type === type && !g.guarded(n)); u.x = n.x + 1.5; u.z = n.z; g.drop(u);
+  u.task = job === 'medic' ? g.choose(u) : g.gatherTask(u, res); assert(u.task && u.task.target === n, type + ' not chosen');
+  for (let k = 0; k < 400 && u.task && u.task.type === 'gather'; k++) g.runTask(u, .1); assert(n.gone && u.carry.res === res, type + ' not picked');
+}
 // sealed stores must not crash
 g = new Game(3);
 for (let i = 18; i <= 20; i++) for (let j = 18; j <= 20; j++) if (i !== 19 || j !== 19) g.add('wall', i, j, 0, true);

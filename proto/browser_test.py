@@ -14,6 +14,12 @@ with sync_playwright() as p:
     pg.goto('file://'+PAGE); pg.wait_for_timeout(800)
     pg.screenshot(path=HERE+'/shot_intro.png')
     pg.tap('#bStart'); pg.wait_for_timeout(500)
+    assert not pg.is_visible('#nogl'), 'the 3D view failed to start'
+    # the world must actually be drawn: a plain clear colour would be only one or two shades
+    from PIL import Image
+    pg.screenshot(path=HERE+'/shot_start.png')
+    shades = len(set(Image.open(HERE+'/shot_start.png').convert('RGB').crop((300,250,1400,620)).getdata()))
+    assert shades > 200, ('nothing is drawn', shades)
     ev = pg.evaluate
     count = lambda: ev('game.buildings.length')
     shot = lambda n: (pg.wait_for_timeout(500), pg.screenshot(path=HERE+f'/shot_{n}.png'))
@@ -66,7 +72,6 @@ with sync_playwright() as p:
     pg.tap('#bBuild'); pg.tap('[data-cat="Food & water"]'); shot('food_menu'); pg.tap('#bBuild')
     pg.tap('#bOrders'); pg.tap('[data-act=cover]'); assert ev('game.cover'), 'take cover'; shot('orders'); pg.tap('[data-act=cover]'); pg.tap('#bOrders')
     n = ev('game.units.length'); pg.tap('#bVisit'); pg.tap('[data-act=welcome]'); assert ev('game.units.length') == n + 1, 'visitor'
-
     # move a building by touch
     ev("window.__t=game.buildings.find(b=>b.type==='tent')")
     pg.tap('[data-speed="0"]'); ev('window.__u=game.units.map(u=>[u,u.x]); __u.forEach(([u])=>u.x+=200)')
@@ -81,13 +86,27 @@ with sync_playwright() as p:
     ev("(()=>{const n=game.nodes.find(n=>n.type==='nest'); app.view.cam.x=n.x; app.view.cam.z=n.z; app.view.cam.zoom=10; window.__n=n})()")
     pg.wait_for_timeout(300); q = ev('app.view.project(__n.x,0,__n.z)'); pg.touchscreen.tap(q['x'], q['y']); pg.wait_for_timeout(300)
     pg.tap('#info [data-act=attack]'); assert ev('game.order === __n'); shot('nest')
+
+    pg.tap('#bMenu'); pg.tap('#bShadows'); assert pg.get_attribute('#bShadows','aria-pressed') == 'false', 'shadows off'; pg.tap('#bShadows'); pg.tap('#bMenu'); ev('game.units.forEach(u=>u.hp=100)')
+    # light, weather and effects
+    ev("app.view.cam.x=0; app.view.cam.z=1; app.view.cam.zoom=13")
+    for name, setup in (('night', "game.time=(game.day-1)*180+140; game.night=true; game.weather='clear'"), ('dusk', "game.time=(game.day-1)*180+110; game.night=false; game.weather='clear'"),
+                        ('storm', "game.time=(game.day-1)*180+40; game.weather='storm'"), ('snow', "game.weather='snow'")):
+        ev(setup); pg.wait_for_timeout(1200); pg.screenshot(path=HERE+f'/shot_{name}.png')
+    # a destroyed building sinks in dust
+    ev("(()=>{const b=game.buildings.find(b=>b.type==='bench'||b.type==='tent'); app.view.cam.x=b.x; app.view.cam.z=b.z; b.hp=0; game.remove(b)})()"); pg.wait_for_timeout(500)
+    pg.tap('#bMenu'); pg.tap('#bMenu')
+    u = ev("(()=>{const u=game.units.find(u=>!u.inside); app.view.cam.x=u.x; app.view.cam.z=u.z; return app.view.project(u.x,1,u.z)})()")
+    pg.mouse.click(u['x'], u['y']); pg.wait_for_timeout(300)
+    if pg.is_visible('[data-act=follow]'): pg.tap('[data-act=follow]'); shot('follow')
+
     for name in ('house','factory','bunker'):
         ev(f"(()=>{{const n=game.nodes.find(n=>n.ruin==='{name}'); app.view.cam.x=n.x; app.view.cam.z=n.z; app.view.cam.zoom=9}})()"); shot('ruin_'+name)
 
     # a living world: weather, fire, sleepers, graves, caravan
     ev("(()=>{const g=game; g.weather='rain'; g.res.wood=100; g.graves.push({x:-9,z:19},{x:-7,z:19}); g.leaveBody({type:'walker',x:3,z:8,yaw:1,id:4}); g.trader={give:{wood:30},get:{meds:6}}; g.ignite(g.buildings.find(b=>b.type==='warehouse'),'in a test'); g.units[0].sick=100; app.view.cam.x=-6; app.view.cam.z=-6; app.view.cam.zoom=14})()")
     pg.wait_for_timeout(600); shot('rain')
-    meds = ev('game.res.meds'); pg.tap('#bTrade'); shot('trade'); pg.tap('[data-act=trade]'); assert ev('game.res.meds') == meds + 6, 'trade by touch'
+    pg.tap('[data-speed="0"]'); meds = ev('game.res.meds'); pg.tap('#bTrade'); shot('trade'); pg.tap('[data-act=trade]'); assert ev('game.res.meds') == meds + 6, ('trade by touch', meds, ev('[game.res.meds, game.cap(), game.trader]')); pg.tap('[data-speed="1"]')
     pg.tap('#bMenu'); pg.tap('#bAuto'); assert ev('game.autoClear') is False; pg.tap('#bAuto'); pg.tap('#bMenu')
     ev("game.day=13; game.time=180*12+30; game.night=false; game.weather='snow'; game.zombies=[]; game.units.forEach(u=>u.hp=100); app.view.cam.x=0; app.view.cam.z=0"); shot('snow'); assert 'Winter' in pg.inner_text('#sky')
     ev("game.day=1; game.weather='clear'; game.zombies=[]; game.bodies=[]; game.time=180*.72; game.night=true; app.step(20); game.zombies=[]; app.view.cam.zoom=12"); shot('night_homes')
