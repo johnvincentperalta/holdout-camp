@@ -2,24 +2,62 @@
 (function () {
 'use strict';
 const PITCH = 0.74;
-const VS = `attribute vec3 p,n,c; attribute float j; uniform mat4 vp,model; uniform mat4 bones[17]; uniform float skinned,sway; uniform mediump float time,water,casting; uniform mediump vec3 sun;
-varying vec3 vc,vn,vw;
-void main(){
-  mat4 M=model; if(skinned>.5) M=model*bones[int(j+.5)];
-  vn=normalize(mat3(M[0].xyz,M[1].xyz,M[2].xyz)*n); vc=c;
+/* shared by the picture and the shadow passes, so shadows sway and ripple with what casts them */
+const POSE = `attribute vec3 p; attribute float j; uniform mat4 model; uniform mat4 bones[17]; uniform float skinned,sway;
+uniform mediump float time,water;
+mat4 place(){ mat4 M=model; if(skinned>.5) M=model*bones[int(j+.5)]; return M; }
+vec4 world(mat4 M){
   vec4 w=M*vec4(p,1.);
   if(sway>0.){ float h=max(p.y,0.); w.x+=sin(time*1.7+w.x*.5+w.z*.35)*sway*h*h*.011; w.z+=sin(time*1.3+w.z*.6)*sway*h*h*.005; }
   if(water>.5) w.y+=sin(time*2.2+w.x*2.7+w.z*1.9)*.025;
-  if(casting>.5){ w.xz-=sun.xz*(max(w.y,0.)/sun.y); w.y=.025; }
-  vw=w.xyz;
-  gl_Position=vp*w;
+  return w;
 }`;
-const FS = `precision mediump float; varying vec3 vc,vn,vw; uniform vec4 tint; uniform float night,alpha,glow,time,water,casting,wet,snow;
-uniform vec3 sun,suncol,mood; uniform vec4 lamps[8];
+const VS = POSE + `attribute vec3 n,c; uniform mat4 vp; varying vec3 vc,vn,vw;
 void main(){
-  if(casting>.5){ gl_FragColor=vec4(0.,.03,.02,alpha); return; }
+  mat4 M=place(); vn=normalize(mat3(M[0].xyz,M[1].xyz,M[2].xyz)*n); vc=c;
+  vec4 w=world(M); vw=w.xyz; gl_Position=vp*w;
+}`;
+const HIGH = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+const DEPTH_VS = POSE + `uniform mat4 lvp; void main(){ gl_Position=lvp*world(place()); }`;
+/* depth packed into the four colour bytes, which every phone can read back */
+const DEPTH_FS = HIGH + `void main(){
+  vec4 e=fract(gl_FragCoord.z*vec4(1.,255.,65025.,16581375.)); e-=e.yzww*vec4(1./255.,1./255.,1./255.,0.); gl_FragColor=e;
+}`;
+const FS = HIGH + `varying vec3 vc,vn,vw; uniform vec4 tint; uniform float night,alpha,glow,wet,snow;
+uniform mediump float time,water;
+uniform vec3 sun,suncol,mood; uniform vec4 lamps[8];
+uniform sampler2D atlas; uniform mat4 cascade[3]; uniform float shade;
+float unpack(vec4 c){ return dot(c, vec4(1.,1./255.,1./65025.,1./16581375.)); }
+/* four soft-edged taps in one tile of the atlas */
+float tap(vec2 uv, vec2 tile, float depth){
+  vec2 px=uv*1024.-.5, f=fract(px), base=(floor(px)+.5)/1024.; float o=1./1024.;
+  float a=step(depth,unpack(texture2D(atlas,(base+tile)*.5))), b=step(depth,unpack(texture2D(atlas,(base+vec2(o,0.)+tile)*.5))),
+        c=step(depth,unpack(texture2D(atlas,(base+vec2(0.,o)+tile)*.5))), d=step(depth,unpack(texture2D(atlas,(base+vec2(o,o)+tile)*.5)));
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+/* the sharpest cascade that covers this point */
+float lit(vec3 N){
+  if(shade<=0.) return 1.;
+  float slope=1.-clamp(dot(N,sun),0.,1.);
+  vec3 q=(cascade[0]*vec4(vw+N*.04,1.)).xyz*.5+.5;
+  if(q.x>.004&&q.x<.996&&q.y>.004&&q.y<.996) return tap(q.xy,vec2(0.,0.),q.z-.0006-.0012*slope);
+  q=(cascade[1]*vec4(vw+N*.08,1.)).xyz*.5+.5;
+  if(q.x>.004&&q.x<.996&&q.y>.004&&q.y<.996) return tap(q.xy,vec2(1.,0.),q.z-.001-.0018*slope);
+  q=(cascade[2]*vec4(vw+N*.14,1.)).xyz*.5+.5;
+  if(q.x>.004&&q.x<.996&&q.y>.004&&q.y<.996) return tap(q.xy,vec2(0.,1.),q.z-.0016-.0028*slope);
+  return 1.;
+}
+void main(){
   vec3 N=normalize(vn);
-  float s=.56+.55*max(dot(N,sun),0.)+.07*max(N.y,0.);
+  float facing=max(dot(N,sun),0.);
+  float l=mix(1., lit(N), shade*(1.-glow));
+  float s=.56+.55*facing*l+.07*max(N.y,0.);
+  s*=mix(.84,1.,l);
   vec3 base=vc;
   if(water>.5) base+=vec3(.16,.2,.22)*max(0.,sin(vw.x*4.+time*2.)*sin(vw.z*5.-time*1.6)-.45);
   base=mix(base, vec3(.93,.95,1.), snow*clamp((N.y-.55)*2.6,0.,1.)*(1.-water));
@@ -29,24 +67,44 @@ void main(){
   col=mix(col, col*vec3(.5,.6,.95)*mood, night*(1.-glow));
   if(night>.05){
     float warm=0.;
-    for(int i=0;i<8;i++){ if(lamps[i].w>0.){ vec3 d=lamps[i].xyz-vw; float l=length(d); float f=max(0.,1.-l/lamps[i].w); warm+=f*f*(.55+.45*max(dot(N,d/max(l,.01)),0.)); } }
+    for(int i=0;i<8;i++){ if(lamps[i].w>0.){ vec3 d=lamps[i].xyz-vw; float ld=length(d); float f=max(0.,1.-ld/lamps[i].w); warm+=f*f*(.55+.45*max(dot(N,d/max(ld,.01)),0.)); } }
     col+=base*vec3(1.25,.82,.38)*min(warm,1.2)*night*(1.-glow);
   }
   col=mix(col, tint.rgb, tint.a);
   gl_FragColor=vec4(col,alpha);
 }`;
+const TILE = 1024;
 const SWAYS = /Tree_|Grass|Fern|Bush_|Flowers|Cattails|Cornstalk|Laundry|Sapling/;
 const FLAT = { disc: 1, pad: 1, water: 1, flame: 1, smoke: 1, bit: 1, bolt: 1, spit: 1 };
 
 class View {
   constructor(canvas, packed) {
     this.canvas = canvas;
-    const gl = this.gl = canvas.getContext('webgl', { antialias: true, alpha: false, stencil: true });
+    const gl = this.gl = canvas.getContext('webgl', { antialias: true, alpha: false });
     if (!gl) throw new Error('no-webgl');
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
-    this.a = {}; for (const k of ['p', 'n', 'c', 'j']) { this.a[k] = gl.getAttribLocation(pr, k); gl.enableVertexAttribArray(this.a[k]); }
-    this.u = {}; for (const k of ['vp', 'model', 'bones[0]', 'skinned', 'tint', 'night', 'alpha', 'glow', 'time', 'sway', 'water', 'casting', 'wet', 'snow', 'sun', 'suncol', 'mood', 'lamps[0]']) this.u[k] = gl.getUniformLocation(pr, k);
+    const program = (vs, fs, names) => {
+      const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs));
+      ['p', 'n', 'c', 'j'].forEach((k, i) => gl.bindAttribLocation(pr, i, k));
+      gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+      const u = { pr }; for (const k of names) u[k] = gl.getUniformLocation(pr, k); return u;
+    };
+    this.main = program(VS, FS, ['vp', 'model', 'bones[0]', 'skinned', 'tint', 'night', 'alpha', 'glow', 'time', 'sway', 'water', 'wet', 'snow', 'sun', 'suncol', 'mood', 'lamps[0]', 'atlas', 'cascade[0]', 'shade']);
+    this.depth = program(DEPTH_VS, DEPTH_FS, ['lvp', 'model', 'bones[0]', 'skinned', 'time', 'sway', 'water']);
+    this.a = { p: 0, n: 1, c: 2, j: 3 }; for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+    this.u = this.main; gl.useProgram(this.main.pr);
+    // the shadow atlas: three 1024 tiles in one texture
+    this.atlas = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TILE * 2, TILE * 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    this.shadowBuffer = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.atlas, 0);
+    const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, TILE * 2, TILE * 2);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    this.canShadow = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.uniform1i(this.main.atlas, 0);
+    this.cascades = new Float32Array(48); this.radius = [0, 0, 0]; this.centres = [];
     this.meshes = {};
     for (const name in packed.models) this.meshes[name] = this.unpack(packed.models[name], packed.colors);
     this.meshes.disc = this.flat([0.09, 0.14, 0.08], 14, 1);
@@ -101,12 +159,37 @@ class View {
     for (const [a, b, c, d] of [[4,5,6,7],[1,0,3,2],[0,4,7,3],[5,1,2,6],[3,7,6,2],[0,1,5,4]]) for (const i of [a, b, c, a, c, d]) { pos.push(...v[i].map(x => x / 2)); col.push(255, 255, 255); }
     return this.mesh(new Float32Array(pos), new Uint8Array(col));
   }
-  /* turns the following draws into shadows on the ground; the stencil stops them doubling up */
-  shadows(on, strength) {
-    const gl = this.gl; this.casting = on; this.strength = strength;
-    this.blend(on); gl.uniform1f(this.u.casting, on ? 1 : 0);
-    if (on) { gl.clear(gl.STENCIL_BUFFER_BIT); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); gl.disable(gl.CULL_FACE); }
-    else { gl.disable(gl.STENCIL_TEST); gl.enable(gl.CULL_FACE); }
+  /* Cascaded shadows: three light-facing boxes around what the camera looks at, tight and sharp near the middle.
+     scene() is drawn into each; the widest is refreshed every third frame. */
+  shadows(light, scene, time) {
+    const gl = this.gl; if (!this.canShadow) return false;
+    const sun = light.sun, norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+    const right = norm([sun[2], 0, -sun[0]]), up = [sun[1] * right[2] - sun[2] * right[1], sun[2] * right[0] - sun[0] * right[2], sun[0] * right[1] - sun[1] * right[0]];
+    const { hw, hh } = this.basis(), view = Math.hypot(hw, hh / Math.sin(PITCH)), reach = [view * .36, view * .66, view * 1.15], DEEP = 90;
+    this.frame = (this.frame || 0) + 1;
+    gl.useProgram(this.depth.pr); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.enable(gl.SCISSOR_TEST);
+    gl.uniform1f(this.depth.time, time); this.wind = light.wind || 1;
+    this.u = this.depth; this.casting = true; this.bound = null;
+    for (let k = 0; k < 3; k++) {
+      const R = reach[k];
+      if (k === 2 && this.frame % 3 && Math.abs(R - this.radius[2]) < R * .1) continue;
+      this.radius[k] = R;
+      // snap to whole texels so edges do not crawl as the camera moves
+      const c = [this.cam.x, 0, this.cam.z], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], step = 2 * R / TILE;
+      const cu = Math.round(dot(c, right) / step) * step, cv = Math.round(dot(c, up) / step) * step, cw = dot(c, sun);
+      const M = this.cascades.subarray(k * 16, k * 16 + 16);
+      M.set([right[0] / R, up[0] / R, -sun[0] / DEEP, 0, right[1] / R, up[1] / R, -sun[1] / DEEP, 0, right[2] / R, up[2] / R, -sun[2] / DEEP, 0, -cu / R, -cv / R, cw / DEEP, 1]);
+      this.box = { right, up, cu, cv, R };
+      const x = (k % 2) * TILE, y = (k >> 1) * TILE;
+      gl.viewport(x, y, TILE, TILE); gl.scissor(x, y, TILE, TILE); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(this.depth.lvp, false, M);
+      scene();
+    }
+    this.casting = false; this.u = this.main; this.bound = null;
+    gl.disable(gl.SCISSOR_TEST); gl.enable(gl.CULL_FACE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(this.main.pr); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.uniformMatrix4fv(this.main['cascade[0]'], false, this.cascades); gl.uniform1f(this.main.shade, light.shadow);
+    return true;
   }
   basis() {
     const y = this.cam.yaw, cp = Math.cos(PITCH), sp = Math.sin(PITCH);
@@ -142,7 +225,7 @@ class View {
       r[2] / hw, u[2] / hh, d[2] / far, 0,
       tx / hw, ty / hh, tz / far, 1]));
     gl.uniform1f(this.u.night, night); this.bound = null; this.seen = { r, u, hw, hh };
-    gl.uniform1f(this.u.time, time); gl.uniform1f(this.u.casting, 0); gl.uniform1f(this.u.wet, light.wet || 0);
+    gl.uniform1f(this.u.time, time); gl.uniform1f(this.u.shade, 0); gl.uniform1f(this.u.wet, light.wet || 0);
     gl.uniform3fv(this.u.sun, light.sun || [.42, .82, .39]); gl.uniform3fv(this.u.suncol, light.color || [1, 1, 1]); gl.uniform3fv(this.u.mood, light.mood || [1, 1, 1]);
     const L = new Float32Array(32); lamps.forEach((l, i) => L.set(l, i * 4)); gl.uniform4fv(this.u['lamps[0]'], L);
     this.snow = light.snow || 0; this.wind = light.wind || 1; this.casting = false; this.drawn = 0;
@@ -151,11 +234,17 @@ class View {
   draw(name, x, y, z, yaw = 0, o = {}) {
     const gl = this.gl, m = this.meshes[name]; if (!m) return;
     const k = o.scale || 1;
-    if (this.casting && (m.flat || m.high * k < .45 || o.alpha !== undefined)) return;
-    // skip what is well outside the screen
-    const { r, u, hw, hh } = this.seen, rx = x - this.cam.x, rz = z - this.cam.z, pad = m.reach * k * Math.max(1, o.sy || 1) + (this.casting ? 5 : 1);
-    if (Math.abs(r[0] * rx + r[2] * rz) > hw + pad || Math.abs(u[0] * rx + u[1] * y + u[2] * rz) > hh + pad) return;
-    this.drawn++;
+    if (this.casting && (m.flat || !o.basis && m.high * k < .45 || o.alpha !== undefined)) return;
+    // skip what is well outside the screen, or outside the light box being drawn
+    const size = o.size ? Math.max(...o.size) : k * Math.max(1, o.sy || 1), pad = m.reach * size + 1;
+    if (this.casting) {
+      const b = this.box;
+      if (m.land || Math.abs(b.right[0] * x + b.right[2] * z - b.cu) > b.R + pad || Math.abs(b.up[0] * x + b.up[1] * y + b.up[2] * z - b.cv) > b.R + pad) return;
+    } else {
+      const { r, u, hw, hh } = this.seen, rx = x - this.cam.x, rz = z - this.cam.z;
+      if (!m.land && (Math.abs(r[0] * rx + r[2] * rz) > hw + pad || Math.abs(u[0] * rx + u[1] * y + u[2] * rz) > hh + pad)) return;
+      this.drawn++;
+    }
     if (this.bound !== m) {
       for (const k of ['p', 'n', 'c', 'j']) {
         gl.bindBuffer(gl.ARRAY_BUFFER, m[k]);
@@ -171,13 +260,14 @@ class View {
     gl.uniformMatrix4fv(this.u.model, false, M);
     gl.uniform1f(this.u.skinned, o.bones ? 1 : 0);
     if (o.bones) gl.uniformMatrix4fv(this.u['bones[0]'], false, o.bones);
-    gl.uniform4fv(this.u.tint, o.tint || [0, 0, 0, 0]);
-    gl.uniform1f(this.u.alpha, o.alpha === undefined ? 1 : o.alpha);
-    gl.uniform1f(this.u.glow, o.glow ? 1 : 0);
     gl.uniform1f(this.u.sway, m.sways ? this.wind : 0);
     gl.uniform1f(this.u.water, m.water ? 1 : 0);
-    gl.uniform1f(this.u.snow, o.bones || o.glow || m.flat && !m.water ? 0 : this.snow);
-    if (this.casting) gl.uniform1f(this.u.alpha, this.strength);
+    if (!this.casting) {
+      gl.uniform4fv(this.u.tint, o.tint || [0, 0, 0, 0]);
+      gl.uniform1f(this.u.alpha, o.alpha === undefined ? 1 : o.alpha);
+      gl.uniform1f(this.u.glow, o.glow ? 1 : 0);
+      gl.uniform1f(this.u.snow, o.bones || o.glow || m.flat && !m.water && !m.land ? 0 : this.snow);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, m.count);
   }
   blend(on) { const gl = this.gl; if (on) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); } else { gl.disable(gl.BLEND); gl.depthMask(true); } }

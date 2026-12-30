@@ -255,12 +255,13 @@ function render() {
   const light = window.FX.light(G, nt), jolt = window.FX.offset(clock);
   view.cam.x += jolt[0]; view.cam.z += jolt[1];
   view.begin(nt, light, window.FX.lamps(G, view.cam), clock);
+  if (shadowsOn) view.shadows(light, scene, clock);   // before anything is painted, so the ground catches them too
   const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
   view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
   view.draw(land(field), 0, 0, 0);
   for (const c in G.paths) if (G.paths[c] > 8 && !G.grid[c]) { const p = center(c % N, (c / N) | 0); view.draw('pad', p.x, 0, p.z, 0, { scale: 1.5, tint: [.62 - nt * .3, .5 - nt * .25, .3 - nt * .1, 1] }); }
   view.blend(true);
-  const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: .14 });
+  const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: shadowsOn ? .08 : .24 });
   for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
   for (const u of G.units) if (!u.tower && !u.inside) shadow(u.x, u.z, .42);
   if (nt > .3) for (const b of G.buildings) if (b.done && G.occupied(b)) view.draw('disc', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.45, alpha: .3, tint: [1, .78, .3, 1] });
@@ -272,7 +273,6 @@ function render() {
   if (sel && sel.kind === 'unit' && !sel.inside) route(sel);
   view.blend(false);
 
-  if (shadowsOn) { view.shadows(true, light.shadow); scene(); view.shadows(false); }
   scene();
   window.FX.collapsing(view, drawBuilding);
   window.FX.birds(view, clock);

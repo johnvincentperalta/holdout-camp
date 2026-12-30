@@ -26,6 +26,8 @@ with sync_playwright() as p:
 
     # drag from the outline to draw a wall line, then place it in one tap
     pg.tap('#bBuild'); pg.tap('[data-cat=Defence]'); pg.tap('[data-build=wall]')
+    # a clear strip to draw on, whatever this map grew there
+    ev('(()=>{const t=app.tool; game.nodes.filter(n=>Math.abs(n.i-t.i)<9&&Math.abs(n.j-t.j)<9).forEach(n=>game.remove(n))})()')
     a = ev('app.view.project(...[app.tool.i*2-40+1, 0, app.tool.j*2-40+1])')
     n0 = count(); pg.mouse.move(a['x'], a['y']); pg.mouse.down(); pg.mouse.move(a['x']+150, a['y']+10, steps=12); pg.mouse.up()
     run = ev('app.tool.run && app.tool.run.length'); assert run and run > 2, ('no line drawn', run)
@@ -87,7 +89,18 @@ with sync_playwright() as p:
     pg.wait_for_timeout(300); q = ev('app.view.project(__n.x,0,__n.z)'); pg.touchscreen.tap(q['x'], q['y']); pg.wait_for_timeout(300)
     pg.tap('#info [data-act=attack]'); assert ev('game.order === __n'); shot('nest')
 
-    pg.tap('#bMenu'); pg.tap('#bShadows'); assert pg.get_attribute('#bShadows','aria-pressed') == 'false', 'shadows off'; pg.tap('#bShadows'); pg.tap('#bMenu'); ev('game.units.forEach(u=>u.hp=100)')
+    # shadows must really darken the picture, and the switch must turn them off
+    ev("game.time=(game.day-1)*180+30; game.night=false; game.weather='clear'; app.view.cam.zoom=12")
+    pg.tap('[data-speed="0"]'); pg.wait_for_timeout(900)
+    from PIL import Image, ImageChops
+    def view_now():
+        pg.screenshot(path=HERE+'/shot_shadow.png'); return Image.open(HERE+'/shot_shadow.png').convert('L').crop((100,200,1200,620))
+    with_shadows = view_now()
+    pg.tap('#bMenu'); pg.tap('#bShadows'); assert pg.get_attribute('#bShadows','aria-pressed') == 'false', 'shadows off'; pg.tap('#bMenu'); pg.wait_for_timeout(900)
+    without = view_now()
+    darker = ImageChops.subtract(without, with_shadows).point(lambda v: 255 if v > 20 else 0).histogram()[255]
+    assert darker > 3000, ('no shadows on screen', darker)
+    pg.tap('#bMenu'); pg.tap('#bShadows'); pg.tap('#bMenu'); pg.tap('[data-speed="1"]'); ev('game.units.forEach(u=>u.hp=100)')
     # light, weather and effects
     ev("app.view.cam.x=0; app.view.cam.z=1; app.view.cam.zoom=13")
     for name, setup in (('night', "game.time=(game.day-1)*180+140; game.night=true; game.weather='clear'"), ('dusk', "game.time=(game.day-1)*180+110; game.night=false; game.weather='clear'"),

@@ -25,7 +25,7 @@ function light(G, night) {
   const siege = (G.day % S.SIEGE_EVERY) === 0;
   const wet = G.weather === 'rain' || G.weather === 'storm';
   return { sun, color, mood: siege ? [1.3, .72, .66] : [1, 1, 1], wet: wet ? 1 : 0, snow: G.weather === 'snow' ? 1 : G.cold() ? .35 : 0,
-    wind: G.weather === 'storm' ? 3.2 : G.weather === 'rain' ? 1.7 : 1, shadow: (wet || G.weather === 'fog' || G.weather === 'snow' ? .13 : .27) * (1 - night * .5) };
+    wind: G.weather === 'storm' ? 3.2 : G.weather === 'rain' ? 1.7 : 1, shadow: (wet || G.weather === 'fog' || G.weather === 'snow' ? .5 : .95) * (1 - night * .45) };
 }
 /* up to 8 warm lamps nearest to what the camera looks at */
 function lamps(G, cam) {
