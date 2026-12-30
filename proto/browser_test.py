@@ -47,6 +47,9 @@ with sync_playwright() as p:
     n0 = soldiers(); pg.wait_for_timeout(300); bb = pg.locator('[data-job=soldier][data-shift="-1"]').bounding_box()
     pg.mouse.move(bb['x']+bb['width']/2, bb['y']+bb['height']/2); pg.mouse.down(); ev('game.units.forEach(u=>u.hunger-=3)'); pg.wait_for_timeout(700); pg.mouse.up()
     assert soldiers() == n0-1, 'slow tap lost'; pg.tap('[data-job=soldier][data-shift="1"]')
+    # panels update in place: a button must be the same element after its numbers change
+    ev("window.__b=document.querySelector('#people button'); window.__text=__b.textContent; game.units[0].name='Renamed'"); pg.wait_for_timeout(900)
+    assert ev("__b.isConnected && __b.textContent !== __text"), 'the people list was rebuilt instead of updated'
     pg.focus('#people select >> nth=2'); pg.select_option('#people select >> nth=2', 'engineer'); assert ev('game.units[2].job') == 'engineer'
     shot('people'); pg.tap('#bPeople')
     ev('game.res.wood=100'); pg.tap('#bResearch'); pg.wait_for_timeout(400); pg.tap('[data-tech=territory2]'); assert ev('game.research.id') == 'territory2'; shot('research'); pg.tap('#bResearch')

@@ -468,7 +468,23 @@ document.addEventListener('pointerdown', e => held = e.target, true);
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(() => held = null, 60), true);
 function setHTML(el, html) {
   if (el.dataset.h === html || held && el.contains(held) || document.activeElement && document.activeElement.tagName === 'SELECT' && el.contains(document.activeElement)) return;
-  el.dataset.h = html; el.innerHTML = html;
+  el.dataset.h = html;
+  const next = document.createElement('template'); next.innerHTML = html; patch(el, next.content);
+}
+/* Update a panel in place: a button stays the same element while its numbers change, so it never vanishes mid-tap. */
+function patch(old, next) {
+  const was = [...old.childNodes], now = [...next.childNodes];
+  now.forEach((n, i) => {
+    const o = was[i];
+    if (!o) return old.appendChild(n);
+    if (o.nodeName !== n.nodeName) return old.replaceChild(n, o);
+    if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+    for (const at of [...o.attributes]) if (!n.hasAttribute(at.name)) o.removeAttribute(at.name);
+    for (const at of [...n.attributes]) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    patch(o, n);
+    if (o.nodeName === 'SELECT') { const k = [...o.options].findIndex(x => x.defaultSelected); if (k >= 0) o.selectedIndex = k; }
+  });
+  was.slice(now.length).forEach(o => o.remove());
 }
 function buildList() {
   const cats = ['Shelter', 'Food & water', 'Camp life', 'Defence', 'Production', 'Power'];
