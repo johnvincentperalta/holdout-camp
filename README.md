@@ -17,6 +17,7 @@ From a finished run, download `holdout-camp` (the game, open the HTML file in a 
 | `proto/sim.js` | Game rules, no graphics (the part to port to an engine) |
 | `proto/life.js` | Seasons, weather, fire, soil, wildlife and people; see `docs/world.md` |
 | `proto/camp.js` | Camp buildings with effects and further rules; see `docs/realism.md` |
+| `proto/extra.js`, `proto/gfx.js` | Traits, events, orders, research, new buildings and zombies, small effects; see `docs/camp-life.md` |
 | `proto/fx.js` | Light, particles and other purely visual effects |
 | `proto/test.js` | Rule tests and scripted play-throughs |
 | `proto/balance.js` | Balance report: 30 games per scripted player, shown on each GitHub run. `--save` updates the baseline |

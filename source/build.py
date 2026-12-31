@@ -8,6 +8,7 @@ from basebuilding import B
 from survival import S
 from extras import X
 from realism import R
+from camplife import L
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','out')
 
@@ -67,7 +68,7 @@ def sheet(title, items, path, cols=7, cell=250):
 def main():
     png = atlas_png(); os.makedirs(OUT+'/previews',exist_ok=True); atlas().save(OUT+'/T_Palette.png')
     rows, sheets, seen, problems = [], {}, set(), []
-    for make in A+B+S+X+R:
+    for make in A+B+S+X+R+L:
         a, low = make(0), make(1)
         for x in (a,low): x.ground()
         assert a.name not in seen, a.name
@@ -104,7 +105,7 @@ def main():
         for nm,gs in pages:
             sheet(f'{pack} - {nm.replace("_"," / ")}',sum((groups[g] for g in gs),[]),f'{OUT}/previews/{pack}_{nm}.png')
     t = np.array([r[2] for r in rows])
-    print('assets',len(rows),'env',len(A),'base',len(B),'survival',len(S)+len(X),'realism',len(R))
+    print('assets',len(rows),'env',len(A),'base',len(B),'survival',len(S)+len(X),'realism',len(R),'camplife',len(L))
     print('tris LOD0 min/median/max',t.min(),int(np.median(t)),t.max(),'LOD1 total',sum(r[3] for r in rows),'LOD0 total',t.sum())
     print('heaviest',sorted([(r[2],r[0]) for r in rows])[-8:])
     print('problems',problems)

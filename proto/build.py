@@ -9,6 +9,7 @@ from basebuilding import B
 from survival import S
 from extras import X
 from realism import R
+from camplife import L
 
 COLORS, MODELS = [list(rgb(i)) for i in range(len(NAMES))], {}
 def color(hexa):
@@ -23,7 +24,7 @@ def pack(name, mesh, joints=None):
     MODELS[name] = base64.b64encode(rec.tobytes()).decode()
 
 assets = {}
-for f in A+B+S+X+R:
+for f in A+B+S+X+R+L:
     a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
 src = open(os.path.join(HERE,'app.js')).read()
 wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}
@@ -75,7 +76,7 @@ assert not missing, missing
 page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
-for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','physics.js','motion.js','view.js','fx.js','anim.js','app.js'):
+for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','extra.js','physics.js','motion.js','view.js','fx.js','gfx.js','anim.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'
 open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')

@@ -133,6 +133,38 @@ with sync_playwright() as p:
     # siege night
     ev('game.zombies=[]; game.day=5; game.time=180*4.63; app.view.cam.x=0; app.view.cam.z=1; app.view.cam.zoom=17; app.step(16)'); shot('siege')
 
+    # the ten shortcuts
+    pg.evaluate("app.view.cam.x=20; app.view.cam.z=20"); pg.tap('#bTools'); pg.tap('#bHome'); assert abs(ev('app.view.cam.x - game.stores.x')) < 1, 'home'
+    pg.tap('[data-speed="0"]'); ev("game.units[0].task=null; game.units[0].inside=false"); pg.tap('#bTools'); pg.tap('#bIdle'); assert pg.is_visible('#info'), 'find idle'
+    ev("game.units[1].hp=20; game.units[1].inside=false; app.view.cam.x=30"); pg.tap('#bTools'); pg.tap('#bDanger'); assert abs(ev('app.view.cam.x') - 30) > 1, 'find trouble'; ev('game.units[1].hp=100')
+    pg.tap('#bTools'); pg.tap('#bNames'); assert ev('app.prefs.names'); pg.tap('#bRanges'); assert ev('app.prefs.ranges'); pg.tap('#bNightPause'); assert ev('app.prefs.nightPause'); shot('tools'); pg.tap('#bTools')
+    pg.tap('[data-speed="5"]'); assert ev('app.speed') == 5, '5x'
+    ev('game.zombies=[]; game.toSpawn=0; game.night=false; game.time=(game.day-1)*180+30'); pg.wait_for_timeout(1500); pg.tap('[data-speed="5"]'); ev('game.time=(game.day-1)*180+180*.639'); pg.wait_for_function('game.night && app.speed === 0', timeout=15000)
+    pg.tap('#bTools'); pg.tap('#bNightPause'); pg.tap('#bNames'); pg.tap('#bRanges'); pg.tap('#bTools'); ev('game.zombies=[]; game.toSpawn=0; game.night=false; game.time=(game.day-1)*180+30')
+    ev('''(()=>{app.view.cam.zoom=15; const c=document.getElementById('gl'), r=c.getBoundingClientRect();
+      for(let k=0;k<2;k++) for(const t of ['pointerdown','pointerup']) c.dispatchEvent(new PointerEvent(t,{pointerId:77+k,clientX:r.left+r.width/2,clientY:r.top+r.height/2,bubbles:true}))})()''')
+    assert ev('app.view.cam.zoom') != 15, 'double tap zoom'
+    ev('app.view.cam.zoom=15'); pg.wait_for_timeout(500)
+    pg.evaluate("document.querySelectorAll('.drawer').forEach(d=>d.hidden=true)")
+    pg.tap('#bTools'); pg.tap('#bPhoto'); assert not pg.is_visible('#bBuild') and pg.is_visible('#bUnhide'), 'hide buttons'; pg.tap('#bUnhide'); assert pg.is_visible('#bBuild')
+    pg.tap('#bBuild'); pg.tap('[data-cat=Shelter]'); pg.tap('[data-build=tent]'); n0 = count(); pg.tap('#bPlace'); assert count() == n0 + 1; pg.tap('#bUndo'); assert count() == n0, 'undo'; pg.tap('#bDone')
+    pg.tap('[data-speed="1"]')
+
+    # the ten small effects, each given its moment
+    got = ev('''(()=>{const g=game, G=window.GFX, v=app.view, u=g.units[0], keep=[g.weather,g.night,g.season];
+      g.units.forEach(o=>o.inside=false); v.cam.x=u.x; v.cam.z=u.z; v.cam.zoom=20;
+      const put=t=>{for(let j=14;j<28;j+=.5)for(let i=14;i<28;i+=.5)if(g.canPlace(t,i,j,0))return g.add(t,i,j,0,true)};
+      const f=g.buildings.find(b=>b.type==='forge'&&b.done)||put('forge'); g.buildings.find(b=>b.type==='kitchen'&&b.done)||put('kitchen'); g.buildings.find(b=>b.type==='campfire'&&b.done)||put('campfire');
+      const tick=()=>G.update(g,v,2,1); v.cam.x=f.x; v.cam.z=f.z; v.cam.zoom=40;
+      g.season=()=>'Summer'; g.night=false; g.weather='clear'; u.x=f.x+1; u.z=f.z; u.anim='work'; tick(); u.x+=.3; u.hp=90; tick(); u.hp=60; u.hunger=u.thirst=90; u.sick=0; u.bleed=0; tick();
+      g.weather='rain'; tick(); g.season=()=>'Winter'; g.weather='snow'; tick();
+      g.shots.push({a:{x:u.x,y:1.4,z:u.z},b:{x:u.x+4,y:1,z:u.z},t:.1}); tick();
+      g.addZombie('walker',u.x+6,u.z); G.draw(v,g,1);
+      g.weather=keep[0]; g.night=keep[1]; delete g.season; g.zombies=[]; u.hp=100; return G.counts})()''')
+    missing = [k for k, n in got.items() if not n]; assert len(got) == 10 and not missing, ('effects never seen', missing)
+    # every new building draws
+    ev("['orchard','mushlogs','hutch','dryrack','cistern','sandfilter','granary','toolshed','stonecutter','cartshed','sewing','bathhouse','library','shrine','stage','playyard','beacon','armory','beartrap','tarpit'].forEach((t,k)=>{for(let j=12;j<28;j+=.5)for(let i=12;i<28;i+=.5)if(game.canPlace(t,i,j,0)){game.add(t,i,j,0,true);return}})"); ev('app.view.cam.x=0; app.view.cam.z=0; app.view.cam.zoom=18'); shot('new_buildings')
+
     # save, reload, continue
     assert ev('app.save()'), 'save failed'
     day, n = ev('game.day'), count()

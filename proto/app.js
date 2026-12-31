@@ -1,7 +1,7 @@
 /* Drawing the colony, touch controls, panels and saving. */
 (function () {
 'use strict';
-const { Game, DEFS, TECH, JOBS, RES, EXPEDITIONS, FEMALE, ZOMBIES, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf, fineAt, snapQ } = window.Sim;
+const { Game, DEFS, TECH, JOBS, RES, EXPEDITIONS, FEMALE, ZOMBIES, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf, fineAt, snapQ, TRAITS, ORDERS } = window.Sim;
 const $ = id => document.getElementById(id);
 const canvas = $('gl'), overlay = $('fx'), ctx = overlay.getContext('2d');
 let view;
@@ -36,7 +36,10 @@ const MODEL = { tent: 'SM_Shelter_Tent_A', cabin: 'SM_Cabin_L1', cabin2: 'SM_Cab
   watertower: 'SM_WaterTower_A', sawmill: 'SM_Sawmill_A', forge: 'SM_SmithBench_A', radio: 'SM_RadioMast_A', plant: 'SM_Tree_Pine_C',
   rainbarrel: 'SM_RainBarrel_A', composter: 'SM_Composter_A', smokehouse: 'SM_Smokehouse_A', cellar: 'SM_RootCellar_A', coop: 'SM_ChickenCoop_A', goatpen: 'SM_GoatPen_A', beehive: 'SM_Beehive_A', herbs: 'SM_HerbGarden_A',
   dock: 'SM_FishingDock_A', outhouse: 'SM_Outhouse_A', washstand: 'SM_WashStand_A', bench: 'SM_Bench_A', school: 'SM_School_A', flag: 'SM_FlagPole_A', stall: 'SM_MarketStall_A', woodshed: 'SM_Woodshed_A', memorial: 'SM_Memorial_A',
-  bell: 'SM_AlarmBell_A', scarecrow: 'SM_Scarecrow_B', kennel: 'SM_DogKennel_A', dummy: 'SM_TrainingDummy_A', lantern: 'SM_LanternPost_A', trench: 'SM_Trench_A', windmill: 'SM_Windmill_A' };
+  bell: 'SM_AlarmBell_A', scarecrow: 'SM_Scarecrow_B', kennel: 'SM_DogKennel_A', dummy: 'SM_TrainingDummy_A', lantern: 'SM_LanternPost_A', trench: 'SM_Trench_A', windmill: 'SM_Windmill_A',
+  orchard: 'SM_Orchard_A', mushlogs: 'SM_MushroomLogs_A', hutch: 'SM_RabbitHutch_A', dryrack: 'SM_DryingRack_A', cistern: 'SM_Cistern_A', sandfilter: 'SM_SandFilter_A', granary: 'SM_Granary_A', toolshed: 'SM_ToolShed_A',
+  stonecutter: 'SM_Stonecutter_A', cartshed: 'SM_CartShed_A', sewing: 'SM_SewingTable_A', bathhouse: 'SM_BathHouse_A', library: 'SM_Library_A', shrine: 'SM_Shrine_A', stage: 'SM_MusicStage_A', playyard: 'SM_PlayYard_A',
+  beacon: 'SM_SignalBeacon_A', armory: 'SM_Armory_A', beartrap: 'SM_BearTraps_A', tarpit: 'SM_TarPit_A' };
 const SCALE = { tent: .8, cabin: 1.05, cabin2: 1.05, cabin3: 1.05, medbay: .9, greenhouse: .95, warehouse: 1.1, watertower: 1.35, sawmill: 1.8, forge: 1.15, plant: .35, coop: 1.7, school: 1.05 };
 /* loose props from the reference sheets that dress a finished building */
 const PROPS = { kitchen: [['SM_SpitRoast_A', 0, 1.25, .8]], sawmill: [['SM_PlankPile_A', 0, 1.35, .9]], forge: [['SM_Anvil_A', .6, .8, .9]] };
@@ -141,7 +144,9 @@ function drawNode(n) {
 /* ---------- characters ---------- */
 const HIPS = window.CHARS.hips;
 const OUTFITS = { worker: ['Worker', 'Hoodie', 'Denim'], gatherer: ['Gatherer', 'Masked'], hunter: ['Hunter', 'Camo'], soldier: ['Soldier', 'Military'], engineer: ['Engineer', 'Jumpsuit'] };
-const CROWD = { screamer: ['Mutant'], walker: ['Walker', 'Civilian', 'Nurse', 'Police', 'Hazmat', 'Cone'], infected: ['Infected', 'Mutant'] };
+const CROWD = { screamer: ['Mutant'], walker: ['Walker', 'Civilian', 'Nurse', 'Police', 'Hazmat', 'Cone'], infected: ['Infected', 'Mutant'],
+  crawler: ['Walker', 'Civilian'], stalker: ['Runner'], bloater: ['Infected'], brute: ['Heavy'], burner: ['Mutant'], howler: ['Mutant'] };
+const BUILD = { crawler: [.82], stalker: [1, [.1, .12, .28, .5]], bloater: [1.2, [.55, .75, .2, .45]], brute: [1.45, [.3, .2, .18, .3]], burner: [1.05, [1, .35, .05, .5]], howler: [1.1, [.55, .25, .8, .45]] };
 function charKind(e) {
   if (e.job === 'child') return FEMALE.has(e.name.split(' ')[0]) ? 'S_Hoodie_F' : 'S_Hoodie';
   if (e.kind === 'zombie') { const l = CROWD[e.type]; return 'Z_' + (l ? l[e.id % l.length] : cap1(e.type)); }
@@ -243,8 +248,9 @@ function planter(st, x, z, yaw, scale, moving) {
 }
 function person(e) {
   const st = animate(e), y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
-  st.scale = e.job === 'child' ? .62 : 1; st.y = y;
-  drawChar(st.kind, st.px.x, y, st.pz.x, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, e.job === 'child' ? .62 : 1, e.type === 'screamer' ? [.85, .2, .5, .45] : undefined, st);
+  const made = e.kind === 'zombie' && BUILD[e.type];
+  st.scale = e.job === 'child' ? .62 : made ? made[0] : 1; st.y = y;
+  drawChar(st.kind, st.px.x, y, st.pz.x, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, st.scale, e.type === 'screamer' ? [.85, .2, .5, .45] : made ? made[1] : undefined, st);
 }
 function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale, tint, mod) {
   // one pose per body per frame, reused by every shadow pass
@@ -324,6 +330,7 @@ function render() {
 
   view.blend(true);
   window.FX.particles(view);
+  window.GFX.draw(view, G, nt);
   for (const b of G.buildings) {
     if (b.done) continue;
     plot(b.x, b.z, b.w, b.d, .05, .28, [.95, .72, .1, 1]);
@@ -341,6 +348,7 @@ function render() {
     }
     if (def.range) ring(c.x, c.z, def.range, [.95, .9, .4, 1]);
   } else if (sel && !sel.gone && sel.kind === 'building' && DEFS[sel.type].range) ring(sel.x, sel.z, DEFS[sel.type].range, [.95, .9, .4, 1]);
+  if (prefs.ranges) for (const b of G.buildings) if (b.done && DEFS[b.type].range) ring(b.x, b.z, DEFS[b.type].range, [.95, .9, .4, 1]);
   view.blend(false);
   if (tool) claimEdge();
   labels();
@@ -432,6 +440,7 @@ function labels() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
   sky(w, h);
   window.FX.overlay(ctx, view, G, w, h, clock);
+  window.GFX.overlay(ctx, w, h);
   if ($('buildPanel').hidden && !tool && PANELS.every(id => $(id).hidden)) window.FX.minimap(ctx, view, G, w, h);
   const bar = (x, y, z, f, color) => { const p = view.project(x, y, z); ctx.fillStyle = 'rgba(15,20,16,.75)'; ctx.fillRect(p.x - 16, p.y, 32, 5); ctx.fillStyle = color; ctx.fillRect(p.x - 15, p.y + 1, 30 * Math.max(0, Math.min(1, f)), 3); };
   for (const b of G.buildings) {
@@ -440,9 +449,10 @@ function labels() {
     else if (b.hp < def.hp * .75 || b.fire > 0) bar(b.x, 2.8, b.z, b.hp / def.hp, '#e0533d');
   }
   for (const u of G.units) if (!u.inside && (u.hp < 99 || sel === u)) bar(u.x, u.tower ? 6.6 : 2.2, u.z, u.hp / 100, '#7cc536');
-  for (const z of G.zombies) if (z.hp < ZOMBIES[z.type].hp) bar(z.x, z.type === 'heavy' ? 2.8 : 2.1, z.z, z.hp / ZOMBIES[z.type].hp, '#e0533d');
+  for (const z of G.zombies) if (z.hp < ZOMBIES[z.type].hp) bar(z.x, z.type === 'heavy' || z.type === 'brute' ? 2.8 : 2.1, z.z, z.hp / ZOMBIES[z.type].hp, '#e0533d');
   for (const n of G.nodes) if (n.type === 'nest' && n.hp < n.maxHp) bar(n.x, 3.2, n.z, n.hp / n.maxHp, '#e0533d');
   ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center';
+  if (prefs.names) for (const u of G.units) if (!u.inside && sel !== u) { const p = view.project(u.x, u.tower ? 7.8 : 3.1, u.z); ctx.fillStyle = '#f1eee4'; ctx.fillText(u.name, p.x, p.y); }
   for (const u of G.units) if (!u.inside && (sel === u || u.anim === 'sleep' || u.sick > 0)) { const p = view.project(u.x, u.tower ? 7 : 2.5, u.z); ctx.fillStyle = u.sick > 0 ? '#b9e36a' : '#f1eee4'; ctx.fillText(sel === u ? u.name : u.sick > 0 ? 'sick' : 'z', p.x, p.y - 3); }
   for (const b of G.buildings) { const n = DEFS[b.type].beds && G.residents(b).filter(u => u.inside).length; if (n) { const p = view.project(b.x, 3.6, b.z); ctx.fillStyle = '#f1eee4'; ctx.fillText('z'.repeat(Math.min(3, n)) + ' ' + n, p.x, p.y); } }
   // arrows toward attackers that are off screen (nest wanderers are not an attack)
@@ -459,7 +469,7 @@ function labels() {
 }
 
 /* ---------- panels ---------- */
-const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'tradePanel', 'ordersPanel', 'visitPanel', 'menuPanel', 'info'];
+const PANELS = ['buildPanel', 'peoplePanel', 'researchPanel', 'tripPanel', 'statsPanel', 'tradePanel', 'ordersPanel', 'visitPanel', 'toolsPanel', 'menuPanel', 'info'];
 const costText = c => Object.entries(c).map(([r, n]) => n + ' ' + r).join(', ');
 /* ---------- placing ---------- */
 const isWall = type => DEFS[type].wall && type !== 'gate';
@@ -502,6 +512,7 @@ function placeInfo() {
   const n = tool.moving ? 0 : cells.filter(([i, j]) => G.canPlace(tool.type, i, j, tool.rot)).length;
   const q = G.quote(tool.type, Math.max(1, n));
   $('bPlace').textContent = tool.moving ? 'Move here' : cells.length > 1 ? 'Place ' + n : 'Place';
+  $('bUndo').hidden = !undone.some(u => u.game === G);
   $('bRow').hidden = $('bGap').hidden = $('bThree').hidden = !!tool.moving;
   $('bRow').setAttribute('aria-pressed', rowOn()); $('bRow').textContent = rowOn() ? 'Drag: repeat' : 'Drag: move';
   $('bGap').textContent = 'Gap ' + GAPS[gapAt] * CELL + ' m';
@@ -547,7 +558,7 @@ function show(panel) {
 }
 const jobSelect = u => u.job === 'child' ? '<span>Child</span>' : `<select id="job${u.id}" data-unit="${u.id}" aria-label="Job for ${u.name}">${JOBS.map(j => `<option value="${j}" ${u.job === j ? 'selected' : ''}>${cap1(j)}</option>`).join('')}</select>`;
 const doing = u => !u.task ? 'Waiting for work' : ({ deliver: 'Carrying to stores', gather: 'Gathering ' + u.task.res, haul: 'Hauling ' + u.task.res, build: 'Building', repair: 'Repairing', farm: 'Farming', hunt: 'Hunting', draw: 'Drawing water',
-  craft: 'Making ' + u.task.make, study: 'Researching', service: 'Servicing a generator', treat: 'Treating the hurt', social: 'At the campfire', clear: 'Clearing a stump', burn: 'Burning the dead', douse: 'Fighting a fire', assault: 'Attacking the nest', fish: 'Fishing', train: 'Practising', man: u.tower ? 'On watch' : 'Heading to tower', patrol: u.job === 'child' ? 'Playing' : 'Patrolling', eat: 'Eating', sip: 'Drinking', sleep: u.task.cover ? 'Taking cover' : u.inside ? 'Asleep indoors' : u.anim === 'sleep' ? 'Sleeping outside' : 'Going to bed', fight: 'Fighting', flee: 'Running to safety' })[u.task.type];
+  craft: 'Making ' + u.task.make, study: 'Researching', service: 'Servicing a generator', treat: 'Treating the hurt', social: 'At the campfire', clear: 'Clearing a stump', burn: 'Burning the dead', douse: 'Fighting a fire', assault: 'Attacking the nest', fish: 'Fishing', train: 'Practising', man: u.tower ? 'On watch' : 'Heading to tower', patrol: u.job === 'child' ? 'Playing' : 'Patrolling', eat: 'Eating', sip: 'Drinking', sleep: u.task.cover === 'quarantine' ? 'In quarantine' : u.task.cover === 'curfew' ? 'Indoors for curfew' : u.task.cover ? 'Taking cover' : u.inside ? 'Asleep indoors' : u.anim === 'sleep' ? 'Sleeping outside' : 'Going to bed', fight: 'Fighting', flee: 'Running to safety' })[u.task.type];
 let held = null; // don't rebuild a list while a finger is on it, or the tap is lost
 document.addEventListener('pointerdown', e => held = e.target, true);
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(() => held = null, 60), true);
@@ -584,7 +595,7 @@ const TRAIT = { build: 'Building', gather: 'Gathering', farm: 'Farming', craft: 
 const skills = u => Object.keys(TRAIT).map(k => [k, G.level(u, k)]).filter(s => s[1]).map(([k, n]) => TRAIT[k] + ' ' + '★'.repeat(n)).join(', ');
 function about(u) {
   const mate = u.partner && G.units.find(o => o.id === u.partner), home = G.buildings.find(b => b.id === u.home);
-  return `<p>${mood(u)} (${Math.round(u.morale)}) · Age ${Math.floor(u.age)}${u.sick > 0 ? ' · <b class="danger">Sick</b>' : ''}${u.bleed > 0 ? ' · <b class="danger">Bleeding</b>' : ''}<br>${skills(u) || 'No skills yet'}<br>${home ? 'Lives in a ' + DEFS[home.type].name.toLowerCase() : 'No bed'}${mate ? ' with ' + mate.name : ''}</p>`;
+  return `<p>${mood(u)} (${Math.round(u.morale)}) · Age ${Math.floor(u.age)}${u.sick > 0 ? ' · <b class="danger">Sick</b>' : ''}${u.bleed > 0 ? ' · <b class="danger">Bleeding</b>' : ''}<br>${skills(u) || 'No skills yet'}<br>${(u.traits || []).map(t => `<b>${TRAITS[t].name}</b>: ${TRAITS[t].note.toLowerCase()}`).join('<br>')}<br>${home ? 'Lives in a ' + DEFS[home.type].name.toLowerCase() : 'No bed'}${mate ? ' with ' + mate.name : ''}</p>`;
 }
 function tradePanel() {
   const t = G.trader;
@@ -593,6 +604,7 @@ function tradePanel() {
 function ordersPanel() {
   const order = (act, on, name, note) => `<button data-act="${act}" aria-pressed="${on}">${name}<span>${note}</span></button>`;
   setHTML($('orders'), order('cover', G.cover, 'Take cover', 'Everyone without a weapon goes indoors. Ends at dawn.') + order('ration', G.rationing, 'Ration food', 'Meals last longer, spirits drop.') + order('autojobs', G.autoJobs, 'Balance jobs', 'Each dawn, move people to where the camp is short.')
+    + Object.entries(ORDERS).map(([id, o]) => order('order:' + id, G.on(id), o[0], o[1])).join('')
     + '<h2>Camp log</h2>' + G.log.slice().reverse().map(e => `<p class="${e.tone === 'bad' ? 'danger' : ''}">Day ${e.day}: ${e.text}</p>`).join(''));
 }
 function visitPanel() {
@@ -603,7 +615,7 @@ function peoplePanel() {
   const rows = JOBS.map(j => `<div class="jobrow"><span>${cap1(j)}s</span><button data-shift="-1" data-job="${j}" aria-label="One fewer ${j}">−</button><b>${G.units.filter(u => u.job === j).length}</b><button data-shift="1" data-job="${j}" aria-label="One more ${j}">+</button></div>`).join('');
   const focus = `<label class="row">Gather first <select id="focus">${['auto', 'wood', 'stone', 'metal', 'fuel', 'meds'].map(f => `<option value="${f}" ${G.focus === f ? 'selected' : ''}>${f === 'auto' ? 'Whatever is short' : cap1(f)}</option>`).join('')}</select></label>`;
   setHTML($('peopleJobs'), rows + focus + `<p>Storage ${G.cap()} of each. A newcomer arrives at dawn if there is a free bed, ${G.units.length * 2} food and ${G.units.length} water.</p>`);
-  setHTML($('people'), G.units.map(u => `<div class="person"><button data-find="${u.id}"><b>${u.name}</b><span>${doing(u)}</span></button>${jobSelect(u)}<small>${mood(u)}${u.sick > 0 ? ', sick' : ''}${skills(u) ? ' · ' + skills(u) : ''}<br>Health ${Math.round(u.hp)} · Food ${Math.round(u.hunger)} · Water ${Math.round(u.thirst)} · Energy ${Math.round(u.energy)}</small></div>`).join(''));
+  setHTML($('people'), G.units.map(u => `<div class="person"><button data-find="${u.id}"><b>${u.name}</b><span>${doing(u)}</span></button>${jobSelect(u)}<small>${mood(u)}${u.sick > 0 ? ', sick' : ''}${skills(u) ? ' · ' + skills(u) : ''}<br>${(u.traits || []).map(t => TRAITS[t].name).join(', ')}<br>Health ${Math.round(u.hp)} · Food ${Math.round(u.hunger)} · Water ${Math.round(u.thirst)} · Energy ${Math.round(u.energy)}</small></div>`).join(''));
 }
 function researchPanel() {
   const cur = G.research;
@@ -703,6 +715,33 @@ function toast(text, tone) {
   setTimeout(() => el.remove(), 5500);
 }
 
+/* ---------- shortcuts ---------- */
+const prefs = { names: false, ranges: false, nightPause: false };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('holdout-camp-view'))); } catch (_) { /* storage blocked or empty */ }
+for (const [id, k] of [['bNames', 'names'], ['bRanges', 'ranges'], ['bNightPause', 'nightPause']]) $(id).setAttribute('aria-pressed', !!prefs[k]);
+let found = 0, undone = [], wasNight = false, tapped = null;
+function find(list, none) {
+  if (!list.length) return toast(none, 'good');
+  const e = list[found++ % list.length]; follow = null; view.cam.x = e.x; view.cam.z = e.z; view.cam.zoom = Math.min(view.cam.zoom, 11);
+  sel = e.kind === 'zombie' ? null : e; show(sel ? 'info' : null);
+}
+/* what most wants attention: fires first, then people, then damage */
+const troubles = () => [...G.buildings.filter(b => b.fire > 0), ...G.zombies.filter(z => !z.nest), ...G.units.filter(u => !u.inside && (u.hp < 45 || u.sick > 0 || u.bleed > 0)), ...G.buildings.filter(b => b.done && b.hp < DEFS[b.type].hp * .5)];
+/* remember what one press of a Place button added, so it can be taken back */
+function remembering(fn) {
+  const had = new Set(G.buildings.map(b => b.id)); fn();
+  const ids = G.buildings.filter(b => !had.has(b.id)).map(b => b.id);
+  if (ids.length) undone.push({ game: G, ids });
+  if (undone.length > 30) undone.shift();
+  placeInfo();
+}
+function undo() {
+  const last = undone.pop(); if (!last || last.game !== G) return placeInfo();
+  for (const b of G.buildings.filter(b => last.ids.includes(b.id))) G.demolish(b);
+  if (tool) delete memory[tool.type];
+  placeInfo();
+}
+
 /* ---------- saving (this browser only) ---------- */
 function save() {
   try { if (!G.over && started) { localStorage.setItem(SAVE, G.save()); return true; } if (G.over) localStorage.removeItem(SAVE); } catch (_) { /* storage blocked */ }
@@ -720,7 +759,7 @@ window.addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 /* ---------- buttons ---------- */
-const TOGGLE = { bBuild: 'buildPanel', bPeople: 'peoplePanel', bResearch: 'researchPanel', bTrips: 'tripPanel', bStats: 'statsPanel', bTrade: 'tradePanel', bOrders: 'ordersPanel', bVisit: 'visitPanel', bMenu: 'menuPanel' };
+const TOGGLE = { bBuild: 'buildPanel', bPeople: 'peoplePanel', bResearch: 'researchPanel', bTrips: 'tripPanel', bStats: 'statsPanel', bTrade: 'tradePanel', bOrders: 'ordersPanel', bVisit: 'visitPanel', bTools: 'toolsPanel', bMenu: 'menuPanel' };
 let armedNew = false;
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b || b.disabled) return;
@@ -735,6 +774,7 @@ document.addEventListener('click', ev => {
   if (d.trip) { G.launch(d.trip, squad); return refresh(); }
   if (d.speed !== undefined) { speed = +d.speed; return pressSpeed(); }
   if (d.act) {
+    if (d.act.startsWith('order:')) G.setOrder(d.act.slice(6));
     if (d.act === 'cover') { G.cover = !G.cover; if (!G.cover) for (const u of G.units) if (u.task && u.task.cover) G.drop(u); }
     if (d.act === 'ration') G.rationing = !G.rationing;
     if (d.act === 'autojobs') { G.autoJobs = !G.autoJobs; if (G.autoJobs) G.balanceJobs(); }
@@ -756,9 +796,16 @@ document.addEventListener('click', ev => {
     case 'bRotate': tool.rot = (tool.rot + 1) % 4; tool.run = null; clamp(); placeInfo(); break;
     case 'bRow': rowMode[tool.type] = !rowOn(); tool.run = null; placeInfo(); break;
     case 'bGap': gapAt = (gapAt + 1) % GAPS.length; if (memory[tool.type]) delete memory[tool.type]; tool.run = null; placeInfo(); break;
-    case 'bThree': placeThree(); break;
-    case 'bPlace': confirmPlace(); break;
+    case 'bThree': remembering(placeThree); break;
+    case 'bPlace': remembering(confirmPlace); break;
     case 'bDone': setTool(null); break;
+    case 'bUndo': undo(); break;
+    case 'bHome': follow = null; view.cam.x = G.stores.x; view.cam.z = G.stores.z; view.cam.zoom = 15; show(null); break;
+    case 'bIdle': find(G.units.filter(u => !u.inside && !u.task), 'Everyone has something to do.'); break;
+    case 'bDanger': find(troubles(), 'Nothing needs you right now.'); break;
+    case 'bNames': case 'bRanges': case 'bNightPause': { const k = { bNames: 'names', bRanges: 'ranges', bNightPause: 'nightPause' }[b.id]; prefs[k] = !prefs[k]; b.setAttribute('aria-pressed', prefs[k]); try { localStorage.setItem('holdout-camp-view', JSON.stringify(prefs)); } catch (_) { /* ignore */ } break; }
+    case 'bPhoto': setTool(null); show(null); document.body.classList.add('photo'); $('bUnhide').hidden = false; break;
+    case 'bUnhide': document.body.classList.remove('photo'); $('bUnhide').hidden = true; break;
     case 'bShadows': shadowsOn = !shadowsOn; try { localStorage.setItem('holdout-camp-shadows', shadowsOn ? 'on' : 'off'); } catch (_) { /* ignore */ } refresh(); break;
     case 'bAuto': G.autoClear = !G.autoClear; refresh(); break;
     case 'bLeft': view.cam.yaw -= Math.PI / 4; break;
@@ -819,7 +866,11 @@ canvas.addEventListener('pointermove', e => {
 function up(e) {
   const p = pointers.get(e.pointerId); if (!p) return;
   pointers.delete(e.pointerId);
-  if (gesture && !gesture.moved && e.type === 'pointerup') tap(p);
+  if (gesture && !gesture.moved && e.type === 'pointerup') {
+    const now = performance.now();
+    if (!tool && tapped && now - tapped.t < 320 && Math.hypot(p.x - tapped.x, p.y - tapped.y) < 30) { const g = view.ground(p.x, p.y); follow = null; view.cam.x = g.x; view.cam.z = g.z; zoomTo(view.cam.zoom > 11 ? 9 : 18); tapped = null; }
+    else { tapped = { x: p.x, y: p.y, t: now }; tap(p); }
+  }
   if (!pointers.size) gesture = null;
 }
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
@@ -836,7 +887,11 @@ function tap(p) {
   }
   sel = best; show(best ? 'info' : null);
 }
-window.addEventListener('keydown', e => { if (e.key === 'r' && tool) $('bRotate').click(); if (e.key === 'Escape') { setTool(null); show(null); } if (e.key === 'q') $('bLeft').click(); if (e.key === 'e') $('bRight').click(); });
+window.addEventListener('keydown', e => { if (e.key === 'r' && tool) $('bRotate').click(); if (e.key === 'Escape') { setTool(null); show(null); } if (e.key === 'q') $('bLeft').click();
+  if (e.key === ' ') { e.preventDefault(); speed = speed ? 0 : 1; pressSpeed(); }
+  if (e.key === '1' || e.key === '3' || e.key === '5') { speed = +e.key; pressSpeed(); }
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (way) { e.preventDefault(); const c = Math.cos(view.cam.yaw), s = Math.sin(view.cam.yaw), k = view.cam.zoom * .15; follow = null; view.cam.x += (way[0] * c + way[1] * s) * k; view.cam.z += (way[1] * c - way[0] * s) * k; } if (e.key === 'e') $('bRight').click(); });
 
 /* ---------- loop ---------- */
 let last = performance.now(), acc = 0, ui = 0, autosave = 0, wasWon = false;
@@ -846,16 +901,19 @@ function frame(now) {
     acc += real * speed; while (acc >= .05) { G.step(.05); acc -= .05; }
     if ((autosave += real) > 10) { autosave = 0; save(); }
   }
+  if (G.night && !wasNight && prefs.nightPause && speed) { speed = 0; pressSpeed(); toast('Night has fallen. Paused.', 'warn'); }
+  wasNight = G.night;
   for (const e of G.events.splice(0)) toast(e.text, e.tone);
   if (G.over && $('over').hidden) { save(); $('over').hidden = false; $('overText').textContent = `The camp held out until day ${G.day}. ${G.kills} zombies stopped, ${G.built} buildings finished.`; }
   if (follow && (follow.gone || !G.units.includes(follow))) follow = null;
   if (follow) { view.cam.x += (follow.x - view.cam.x) * Math.min(1, real * 5); view.cam.z += (follow.z - view.cam.z) * Math.min(1, real * 5); }
   window.FX.update(G, view, $('intro').hidden ? real * speed : real, clock);
+  window.GFX.update(G, view, $('intro').hidden ? real * Math.min(1, speed) : real, nightAmount());
   render();
   if ((ui += real) > .25) { ui = 0; refresh(); }
   requestAnimationFrame(frame);
 }
-window.app = { view, step: s => { for (let t = 0; t < s; t += .05) G.step(.05); }, save, get tool() { return tool; } };
+window.app = { view, prefs, get speed() { return speed; }, step: s => { for (let t = 0; t < s; t += .05) G.step(.05); }, save, get tool() { return tool; } };
 const saved = stored();
 open_(saved || fresh());
 if (saved) { $('bContinue').hidden = false; $('bContinue').textContent = 'Continue day ' + saved.day; $('bStart').textContent = 'New camp'; }

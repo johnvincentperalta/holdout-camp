@@ -41,7 +41,7 @@ button span{display:block;font-size:12px;color:var(--mute)}
 #info{bottom:auto;max-height:calc(100% - 158px)}
 .drawer h2{margin:0 0 4px;font:700 20px 'Barlow Condensed','Barlow',system-ui,sans-serif}
 .drawer p{margin:6px 0;color:var(--mute)}
-#info button,#info select,#research button,#trips>button,#orders button,#visit button,#menuPanel button{display:block;width:100%;margin-top:5px;text-align:left}
+#info button,#info select,#research button,#trips>button,#orders button,#visit button,#menuPanel button,#toolsPanel button{display:block;width:100%;margin-top:5px;text-align:left}
 #research button.have{opacity:.8;border-color:var(--leaf)}
 button.danger{color:var(--blood)}
 .jobrow{display:grid;grid-template-columns:1fr 40px 28px 40px;gap:4px;align-items:center;margin-bottom:3px;text-align:center}
@@ -59,6 +59,8 @@ button.danger{color:var(--blood)}
 .card p,.card ul{margin:0 0 8px}.card ul{padding-left:18px}
 .card button{background:var(--hazard);color:var(--ink);border-color:var(--hazard);font-weight:700;min-width:130px;margin-right:6px}
 #portrait{display:none}
+#bUnhide{position:absolute;right:max(8px,env(safe-area-inset-right,0px));bottom:8px;min-height:44px;z-index:4}
+body.photo #stage>:not(canvas):not(#bUnhide):not(.screen){display:none!important}
 @media (orientation:portrait) and (max-width:600px){body:not(.anyway) #portrait{display:flex;z-index:9;background:var(--ink)}}
 @media (orientation:portrait){
   #res{grid-template-columns:repeat(4,auto)}
@@ -92,7 +94,7 @@ button.danger{color:var(--blood)}
   <div class="bar" id="clock">
     <div class="status"><span id="day">Day 1</span><span id="sky"></span><span id="phase"></span><span id="siege"></span></div>
     <div class="bar" style="position:static;gap:3px">
-      <button data-speed="0" aria-pressed="false">Pause</button><button data-speed="1" aria-pressed="true">1×</button><button data-speed="3" aria-pressed="false">3×</button>
+      <button data-speed="0" aria-pressed="false">Pause</button><button data-speed="1" aria-pressed="true">1×</button><button data-speed="3" aria-pressed="false">3×</button><button data-speed="5" aria-pressed="false">5×</button>
     </div>
   </div>
   <div id="toasts" role="status"></div>
@@ -103,13 +105,15 @@ button.danger{color:var(--blood)}
   <div class="drawer" id="tradePanel" hidden><h2>Caravan</h2><div id="trade"></div></div>
   <div class="drawer" id="ordersPanel" hidden><h2>Orders</h2><div id="orders"></div></div>
   <div class="drawer" id="visitPanel" hidden><h2>At the gate</h2><div id="visit"></div></div>
+  <div class="drawer" id="toolsPanel" hidden><h2>Shortcuts</h2><button id="bHome">Go to the stores</button><button id="bIdle">Find someone idle</button><button id="bDanger">Find trouble</button><button id="bNames" aria-pressed="false">Show everyone's name</button><button id="bRanges" aria-pressed="false">Show defence ranges</button><button id="bNightPause" aria-pressed="false">Pause when night falls</button><button id="bPhoto">Hide the buttons</button></div>
   <div class="drawer" id="menuPanel" hidden><h2>Menu</h2><p>The camp saves itself in this browser every 10 seconds.</p><button id="bAuto" aria-pressed="true">Clear stumps automatically</button><button id="bShadows" aria-pressed="true">Shadows (turn off if it feels slow)</button><button id="bSave">Save now</button><button id="bNew">Start a new camp</button></div>
   <div class="drawer" id="info" hidden></div>
   <div id="buildPanel" hidden><div id="buildList"></div><div id="buildTabs"></div></div>
   <div class="bar" id="cmd"><button id="bBuild">Build</button><button id="bPeople">People</button><button id="bResearch">Research</button><button id="bTrips">Trips</button><button id="bStats">Stats</button><button id="bOrders">Orders</button><button id="bMenu">Menu</button><button id="bTrade" hidden>Trade</button><button id="bVisit" hidden>Visitor</button></div>
-  <div class="bar" id="turn"><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
+  <div class="bar" id="turn"><button id="bTools" aria-label="View and shortcuts">☰</button><button id="bLeft" aria-label="Rotate camera left">⟲</button><button id="bRight" aria-label="Rotate camera right">⟳</button></div>
   <div id="placeNote" role="status" hidden></div>
-  <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bThree">Place ×3</button><button id="bRow">Drag: move</button><button id="bGap">Gap 0 m</button><button id="bDone">Done</button></div>
+  <div id="placeBar" hidden><button id="bRotate">Rotate</button><button id="bPlace">Place</button><button id="bThree">Place ×3</button><button id="bRow">Drag: move</button><button id="bGap">Gap 0 m</button><button id="bUndo" hidden>Undo</button><button id="bDone">Done</button></div>
+  <button id="bUnhide" hidden>Show buttons</button>
   <div class="screen" id="intro"><div class="card">
     <h1>Holdout Camp</h1>
     <p>You command the camp. Your survivors work on their own.</p>

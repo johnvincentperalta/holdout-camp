@@ -540,7 +540,7 @@ class Game {
             else if (n.type === 'berry') n.regrow = DAY * .7;
             else if (!ruin || Object.values(n.loot).every(v => !(v > 0))) this.remove(n);
           }
-          if (u.carry.n >= 8 || empty) this.drop(u);
+          if (u.carry.n >= this.carryMax(u) || empty) this.drop(u);
         }
         return;
       }
@@ -639,7 +639,7 @@ class Game {
         const bed = this.has('medbay');
         if (dist(u, p) > 1.8) { if (this.goTo(u, this.cellTarget(p.x, p.z), dt) === 'there') this.step_(u, p.x, p.z, 2.6, dt), u.anim = 'walk'; return; }
         face(p); u.anim = 'work';
-        const heal = (this.res.meds > 0 ? 9 : 2) * (bed && dist(bed, p) < 8 ? 1.5 : 1) * dt;
+        const heal = (this.res.meds > 0 ? 9 : 2) * (bed && dist(bed, p) < 8 ? 1.5 : 1) * this.healRate(u) * dt;
         p.hp = Math.min(100, p.hp + heal); t.spent += heal; this.practise(u, dt);
         if (p.bleed > 0) p.bleed = 0;
         if (p.sick > 0 && this.res.meds > 0) { p.sick = Math.max(0, p.sick - 25 * dt); if (!p.sick) this.res.meds--; }
@@ -773,14 +773,14 @@ class Game {
         const near = z && zd <= range && zd > 0;
         if (near) {
           u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'aim'; u.shot -= dt;
-          if (u.shot <= 0) { u.shot = 1.1; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= def.dmg * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: def.ground ? 1.4 : u.tower.type === 'tower' ? 4.2 : 5.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
+          if (u.shot <= 0) { u.shot = 1.1; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= def.dmg * this.aim(u) * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: def.ground ? 1.4 : u.tower.type === 'tower' ? 4.2 : 5.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
         }
         return;
       }
     }
     if (z && zd < 1.7 && this.reach(u, z)) {
       u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'work'; u.fighting = true;
-      z.hp -= (armed ? 18 * this.power_() : this.isChild(u) ? 0 : 10) * dt;
+      z.hp -= (armed ? 18 * this.power_() : this.isChild(u) ? 0 : 10) * this.aim(u) * dt;
       return;
     }
     u.fighting = false;
@@ -788,7 +788,7 @@ class Game {
       if (!u.task || u.task.type !== 'fight') { this.drop(u); u.task = { type: 'fight' }; }
       if (zd < 8) {
         u.yaw = Math.atan2(z.x - u.x, z.z - u.z); u.anim = 'aim'; u.shot -= dt;
-        if (u.shot <= 0) { u.shot = 1.2; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= 9 * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: 1.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
+        if (u.shot <= 0) { u.shot = 1.2; this.noise += 1; u.skill.fight = (u.skill.fight || 0) + 1; z.hp -= 9 * this.aim(u) * this.power_() * (1 + .1 * this.level(u, 'fight')); this.shots.push({ a: { x: u.x, y: 1.4, z: u.z }, b: { x: z.x, y: 1, z: z.z }, t: .12 }); }
       } else if (this.goTo(u, this.cellTarget(z.x, z.z), dt, 2.9) === 'blocked') u.anim = 'idle';
       return;
     }
@@ -880,7 +880,7 @@ class Game {
     const e = this.grid[c], p = fineAt(c);
     if (e && e.kind === 'building' && e.done && (DEFS[e.type].solid || DEFS[e.type].gate)) {
       if (Math.hypot(p.x - z.x, p.z - z.z) > .85) { this.step_(z, p.x, p.z, speed * slow, dt); return; }
-      z.yaw = Math.atan2(p.x - z.x, p.z - z.z); z.anim = 'attack'; e.hp -= s.dps * dt;
+      z.yaw = Math.atan2(p.x - z.x, p.z - z.z); z.anim = 'attack'; e.hp -= s.dps * (s.smash || 1) * dt;
       if (e.hp <= 0) {
         if (e === this.stores) { e.hp = DEFS.stores.hp; for (const k in this.res) this.res[k] = Math.floor(this.res[k] * .7); this.say('Zombies broke into the stores. Supplies were lost.', 'bad'); }
         else { this.say(DEFS[e.type].name + ' was destroyed.', 'bad'); this.remove(e); }
@@ -1043,7 +1043,7 @@ class Game {
     const strip = (o, ...keys) => { const c = Object.assign({}, o); for (const k of keys) delete c[k]; return c; };
     const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null, inside: false });
     const data = { v: 4 };
-    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed']) data[k] = this[k];
+    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed', 'orders', 'event']) data[k] = this[k];
     data.buildings = this.buildings.map(b => Object.assign(strip(b, 'avoid', 'open'), { incoming: {} }));
     data.nodes = this.nodes.map(n => strip(n, 'avoid'));
     data.units = this.units.map(unit);
@@ -1068,5 +1068,5 @@ class Game {
 }
 
 const api = { F, M, FINE, fineOf, fineAt, snapQ, Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
-if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); require('./mapgen.js')(api); require('./flock.js')(api); } else root.Sim = api;
+if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); require('./mapgen.js')(api); require('./flock.js')(api); require('./extra.js')(api); } else root.Sim = api;
 })(this);
