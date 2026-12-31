@@ -1,5 +1,7 @@
 # Holdout Camp
 
+**Play:** https://johnvincentperalta.github.io/holdout-camp/ · **New here?** Read [HANDOVER.md](HANDOVER.md).
+
 Low-poly zombie survival colony builder. This repository holds the asset generators and a playable browser prototype.
 
 ## Build and test
