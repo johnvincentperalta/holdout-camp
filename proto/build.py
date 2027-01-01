@@ -10,16 +10,33 @@ from survival import S
 from extras import X
 from realism import R
 from camplife import L
+import animals
 
 COLORS, MODELS = [list(rgb(i)) for i in range(len(NAMES))], {}
 def color(hexa):
     c = [int(hexa[i:i+2],16) for i in (0,2,4)]
     if c not in COLORS: COLORS.append(c)
     return COLORS.index(c)
-def pack(name, mesh, joints=None):
+def occlusion(v, strength=.62, floor=.5, reach=1.1):
+    """Baked ambient occlusion per triangle corner: how much nearby faces and the ground shut out the sky.
+    v is (tris,3,3); returns (tris,3) brightness in floor..1."""
+    a = np.cross(v[:,1]-v[:,0], v[:,2]-v[:,0]); twice = np.linalg.norm(a, axis=1)
+    n = a/np.maximum(twice,1e-9)[:,None]; area = twice/2; centre = v.mean(1)
+    p = (v*.82 + centre[:,None,:]*.18 + n[:,None,:]*.012).reshape(-1,3); pn = np.repeat(n,3,0)
+    occ = np.zeros(len(p))
+    for s in range(0, len(p), 1500):
+        d = centre[None,:,:]-p[s:s+1500,None,:]; r2 = (d*d).sum(-1); u = d/np.sqrt(r2+1e-9)[...,None]
+        facing = np.clip((u*pn[s:s+1500,None,:]).sum(-1), 0, 1); back = np.abs((u*n[None,:,:]).sum(-1))
+        w = area[None,:]*facing*back/(np.pi*r2+area[None,:]) * np.clip(1-r2/(reach*reach), 0, 1)
+        occ[s:s+1500] = w.sum(1)
+    ground = np.clip(1-pn[:,1], 0, 1.5)*.5*np.exp(-np.maximum(p[:,1],0)/.28)
+    return np.clip(1 - strength*occ - .34*ground, floor, 1).reshape(-1,3)
+
+def pack(name, mesh, joints=None, ao=True):
     q = np.round(mesh.v*500); assert np.abs(q).max() < 32767, name
-    rec = np.zeros(mesh.tris, dtype=[('v','<i2',9),('c','u1'),('j','u1')])
+    rec = np.zeros(mesh.tris, dtype=[('v','<i2',9),('c','u1'),('j','u1'),('a','u1',3)])
     rec['v'] = q.reshape(-1,9); rec['c'] = mesh.c
+    rec['a'] = np.round(occlusion(mesh.v)*255) if ao else 255
     if joints is not None: rec['j'] = joints
     MODELS[name] = base64.b64encode(rec.tobytes()).decode()
 
@@ -28,7 +45,11 @@ for f in A+B+S+X+R+L:
     a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
 src = open(os.path.join(HERE,'app.js')).read()
 wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}
-for n in sorted(wanted): pack(n, assets[n].total())
+BEASTS = {}
+for n in sorted(wanted):
+    if n in animals.ANIMALS:
+        m, joints, rig = animals.build(n); pack(n, m, joints); BEASTS[n] = rig
+    else: pack(n, assets[n].total())
 
 blades = next(a for a in (f(0) for f in R) if a.name == 'SM_WindmillBlades_A')
 pack('SM_WindmillBlades_A', blades.total())   # not grounded: it turns about its hub
@@ -53,7 +74,6 @@ pack('deb_log', part([(1,1,.6,0,-.5,0,'7a4a27'),(.6,1,1,0,-.5,0,'8a5630')]))
 pack('grave', part([(.6,.12,1.1,0,0,.35,'6e5134'),(.5,.62,.14,0,0,-.3,'9a9794'),(.3,.12,.14,0,.62,-.3,'9a9794')]))
 pack('bolt', part([(.16,.16,.16,0,-.08,0,'f4c224')]))
 pack('spit', part([(.2,.2,.2,0,-.1,0,'6fe03a')]))
-pack('water', part([(2.0,.04,2.0,0,0,0,'2f86c9'),(.7,.01,.16,-.2,.045,-.3,'7cc4ee'),(.5,.01,.14,.4,.045,.45,'7cc4ee')]))
 
 # characters: bind-pose meshes + shared clips + per-character hip height (keeps feet on the ground)
 import characters as ch
@@ -76,6 +96,7 @@ assert not missing, missing
 page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
+js += 'window.BEASTS=' + json.dumps(BEASTS, separators=(',',':')) + ';\n'
 for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','extra.js','physics.js','motion.js','view.js','fx.js','gfx.js','anim.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'

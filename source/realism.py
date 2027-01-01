@@ -1,6 +1,7 @@
 """Camp buildings, animals and scenery for the realism update."""
 import math
 from lowpoly import *
+import animals
 
 R = []
 def asset(name, folder):
@@ -49,20 +50,14 @@ def _(r):
     for x in (-.5,.5): m += box(.14,.8,.56,'stone',x=x,z=.55)
     return m + box(1.14,.14,.6,'stone_l',y=.75,z=.55) + box(.05,.55,.02,'metal_d',z=.86) + cyl(.07,.35,'metal',x=.3,y=.75,z=-.45)
 def chicken_mesh(body='white'):
-    m = hull([[sx*.09,y,z] for sx in (-1,1) for y,z in ((.13,-.12),(.13,.1),(.3,-.17),(.29,.09),(.2,.16))], body)
-    m += box(.1,.13,.1,body,y=.26,z=.13) + box(.04,.04,.06,'orange',y=.31,z=.21) + box(.02,.06,.07,'red',y=.39,z=.13) + box(.02,.035,.025,'black',x=-.055,y=.33,z=.16) + box(.02,.035,.025,'black',x=.055,y=.33,z=.16)
-    return m + sum((box(.025,.14,.025,'orange',x=x) for x in (-.05,.05)), Mesh())
+    return animals.chicken(body, 'cream' if body == 'white' else 'bark_l')[0]
 @asset('SM_ChickenCoop_A','Animals')
 def _(r):
     m = posts(.9,.7,.45).move(-.35,0,-.3) + box(1.0,.7,.8,'wood_l',x=-.35,y=.4,z=-.3) + gable(1.15,1.0,1.1,.35).move(-.35,0,-.3)
     m += box(.22,.3,.04,'black',x=-.35,y=.45,z=.11) + beam([-.35,.45,.12],[-.35,.02,.55],.1,'wood_d',n=4)
     return m + fence(1.9,1.8,.45) + box(.6,.05,.4,'sand',x=.45,z=.35) + chicken_mesh().move(.45,0,.4) + chicken_mesh('brown_cap').rot(y=140).move(.55,0,-.35)
 def goat_mesh():
-    m = box(.3,.3,.6,'cream',y=.36) + box(.2,.24,.24,'cream',y=.56,z=.34) + box(.12,.1,.14,'sandbag',y=.56,z=.5)
-    for x in (-.1,.1):
-        for z in (-.22,.22): m += box(.07,.38,.07,'sandbag_d',x=x,z=z)
-        m += beam([x*.6,.78,.32],[x*1.3,.95,.2],.025,'bark_d') + box(.02,.03,.03,'black',x=x*1.02,y=.68,z=.45)
-    return m + box(.05,.1,.05,'cream',y=.62,z=-.32)
+    return animals.build('SM_Goat_A')[0]
 @asset('SM_GoatPen_A','Animals')
 def _(r):
     return fence(3.6,3.6,.75) + gable(1.6,1.2,1.0,.3,'canvas','canvas_d').move(-.9,0,-1.0) + posts(1.4,1.0,1.0).move(-.9,0,-1.0) + box(.9,.25,.4,'wood_d',x=.9,z=1.0) + box(.8,.12,.3,'sand',x=.9,y=.25,z=1.0) + goat_mesh().rot(y=35).move(-.3,0,.3) + goat_mesh().rot(y=-110).move(.8,0,-.5)
@@ -114,12 +109,6 @@ def _(r):
     m += blob(.19,'sand',r,y=1.55) + cyl(.34,.04,'sandbag',y=1.68) + cyl(.18,.18,'sandbag',r1=.1,y=1.72) + box(.4,.3,.2,'blue',y=.5)
     for x in (-.6,.6): m += sum((beam([x,1.21,0],[x*1.2,1.05+i*.07,.02*i],.012,'yellow') for i in range(3)), Mesh())
     return m + sum((box(.04,.04,.02,'black',x=x,y=1.57,z=.18) for x in (-.07,.07)), Mesh())
-def dog_mesh(c='brown_cap', d='bark_d', k=1.0):
-    m = box(.24,.24,.52,c,y=.28) + box(.22,.22,.22,c,y=.44,z=.32) + box(.11,.09,.16,c,y=.45,z=.49) + box(.05,.05,.04,'black',y=.5,z=.57)
-    for x in (-.08,.08):
-        for z in (-.2,.2): m += box(.07,.3,.07,d,x=x,z=z)
-        m += box(.06,.12,.04,d,x=x,y=.65,z=.3) + box(.025,.025,.02,'black',x=x*.6,y=.57,z=.44)
-    return (m + beam([0,.48,-.26],[0,.66,-.44],.035,d)).scale(k)
 @asset('SM_DogKennel_A','Animals')
 def _(r):
     return box(.95,.6,1.0,'wood') + gable(1.1,1.0,.6,.32).rot(y=90) + box(.42,.42,.04,'black',z=.51) + cyl(.15,.09,'metal',x=.7,z=.55) + box(.2,.03,.05,'white',x=-.7,z=.6)
@@ -187,22 +176,17 @@ def _(r):
 
 # ---------- animals ----------
 @asset('SM_Chicken_A','Animals')
-def _(r): return chicken_mesh()
+def _(r): return animals.build('SM_Chicken_A')[0]
 @asset('SM_Dog_A','Animals')
-def _(r): return dog_mesh()
+def _(r): return animals.build('SM_Dog_A')[0]
 @asset('SM_Wolf_A','Animals')
-def _(r): return dog_mesh('stone_d','black',1.45)
+def _(r): return animals.build('SM_Wolf_A')[0]
 @asset('SM_Goat_A','Animals')
-def _(r): return goat_mesh()
+def _(r): return animals.build('SM_Goat_A')[0]
 @asset('SM_Rabbit_A','Animals')
-def _(r):
-    m = blob(.13,'sandbag_d',r,y=.14,sub=0) + blob(.085,'sandbag_d',r,y=.24,z=.12,sub=0) + box(.07,.07,.07,'white',y=.15,z=-.14)
-    for x in (-.04,.04): m += box(.035,.16,.03,'sandbag',x=x,y=.3,z=.09) + box(.02,.02,.02,'black',x=x,y=.27,z=.2)
-    return m
+def _(r): return animals.build('SM_Rabbit_A')[0]
 @asset('SM_Crow_A','Animals')
-def _(r):
-    m = hull([[sx*.07,y,z] for sx in (-1,1) for y,z in ((.1,-.1),(.1,.08),(.2,-.1),(.21,.07))],'black') + box(.09,.09,.09,'black',y=.18,z=.11) + box(.03,.03,.08,'hazard',y=.21,z=.19)
-    return m + box(.07,.03,.14,'metal_d',y=.16,z=-.17) + sum((box(.015,.1,.015,'metal_d',x=x) for x in (-.04,.04)), Mesh())
+def _(r): return animals.build('SM_Crow_A')[0]
 
 # ---------- scenery ----------
 @asset('SM_LogPile_A','Scenery')

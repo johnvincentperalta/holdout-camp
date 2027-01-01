@@ -56,13 +56,14 @@ void main(){
   vec3 N=normalize(vn);
   float facing=max(dot(N,sun),0.);
   float l=mix(1., lit(N), shade*(1.-glow));
-  float s=.56+.55*facing*l+.07*max(N.y,0.);
-  s*=mix(.84,1.,l);
+  // cool light from the open sky, warm light bounced off the ground, and the sun on top
+  vec3 s=mix(vec3(.53,.48,.44), vec3(.60,.65,.74), N.y*.5+.5)*mix(.84,1.,l) + vec3(.60,.55,.45)*facing*l;
   vec3 base=vc;
   if(water>.5) base+=vec3(.16,.2,.22)*max(0.,sin(vw.x*4.+time*2.)*sin(vw.z*5.-time*1.6)-.45);
   base=mix(base, vec3(.93,.95,1.), snow*clamp((N.y-.55)*2.6,0.,1.)*(1.-water));
   base*=1.-.2*wet;
   vec3 col=base*s*mix(suncol, vec3(1.), night);
+  col+=base*.11*pow(1.-clamp(abs(N.y),0.,1.),2.)*max(dot(N.xz,-sun.xz),0.)*(1.-night);
   col+=wet*.09*max(N.y,0.)*vec3(.6,.7,.85);
   col=mix(col, col*vec3(.5,.6,.95)*mood, night*(1.-glow));
   if(night>.05){
@@ -75,7 +76,7 @@ void main(){
 }`;
 const TILE = 1024;
 const SWAYS = /Tree_|Grass|Fern|Bush_|Flowers|Cattails|Cornstalk|Laundry|Sapling/;
-const FLAT = { disc: 1, pad: 1, water: 1, flame: 1, smoke: 1, bit: 1, bolt: 1, spit: 1 };
+const FLAT = { disc: 1, pad: 1, water: 1, shore: 1, flame: 1, smoke: 1, bit: 1, bolt: 1, spit: 1 };
 
 class View {
   constructor(canvas, packed) {
@@ -110,12 +111,16 @@ class View {
     this.meshes.disc = this.flat([0.09, 0.14, 0.08], 14, 1);
     this.meshes.pad = this.quad([1, 1, 1]);
     this.meshes.bit = this.cube();
+    // ponds: rounded sheets that run into each other, ringed by sand
+    this.meshes.shore = this.pool([.72, .62, .4], 1.62, .004);
+    this.meshes.water = this.pool([.18, .53, .79], 1.36, .022);
     for (const name in this.meshes) { this.meshes[name].sways = SWAYS.test(name); this.meshes[name].water = name === 'water' || name === 'SM_LilyPads_A'; this.meshes[name].flat = !!FLAT[name]; }
     this.cam = { x: 0, z: 1, zoom: 13, yaw: 0.7 };
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
   }
   buffer(data) { const gl = this.gl, b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
-  mesh(pos, col, joints) {
+  /* soft: { angle, blend } rounds off edges gentler than angle degrees, keeping a little of the facets */
+  mesh(pos, col, joints, soft) {
     const nor = new Float32Array(pos.length);
     let reach = 0, high = 0;
     for (let i = 0; i < pos.length; i += 3) { reach = Math.max(reach, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]); high = Math.max(high, pos[i + 1]); }
@@ -125,19 +130,37 @@ class View {
       let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const l = Math.hypot(x, y, z) || 1;
       for (let k = 0; k < 9; k += 3) { nor[i + k] = x / l; nor[i + k + 1] = y / l; nor[i + k + 2] = z / l; }
     }
+    if (soft) this.smooth(pos, nor, soft);
     return { p: this.buffer(pos), n: this.buffer(nor), c: this.buffer(col), j: this.buffer(joints || new Uint8Array(pos.length / 3)), count: pos.length / 3, reach: Math.sqrt(reach), high };
+  }
+  smooth(pos, nor, { angle, blend }) {
+    const limit = Math.cos(angle * Math.PI / 180), shared = new Map(), flat = nor.slice(), weight = new Float32Array(pos.length / 9);
+    for (let i = 0; i < pos.length; i += 9) {
+      const ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2], bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2];
+      weight[i / 9] = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+    }
+    for (let i = 0; i < pos.length; i += 3) {
+      const key = Math.round(pos[i] * 500) + ',' + Math.round(pos[i + 1] * 500) + ',' + Math.round(pos[i + 2] * 500);
+      const list = shared.get(key); if (list) list.push(i); else shared.set(key, [i]);
+    }
+    for (const list of shared.values()) for (const i of list) {
+      let x = 0, y = 0, z = 0;
+      for (const j of list) if (flat[i] * flat[j] + flat[i + 1] * flat[j + 1] + flat[i + 2] * flat[j + 2] >= limit) { const w = weight[(j / 9) | 0]; x += flat[j] * w; y += flat[j + 1] * w; z += flat[j + 2] * w; }
+      const l = Math.hypot(x, y, z) || 1;
+      nor[i] = flat[i] * (1 - blend) + x / l * blend; nor[i + 1] = flat[i + 1] * (1 - blend) + y / l * blend; nor[i + 2] = flat[i + 2] * (1 - blend) + z / l * blend;
+    }
   }
   unpack(b64, colors) {
     const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
-    const tris = bytes.length / 20, joints = new Uint8Array(tris * 3), pos = new Float32Array(tris * 9), col = new Uint8Array(tris * 9);
+    const tris = bytes.length / 23, joints = new Uint8Array(tris * 3), pos = new Float32Array(tris * 9), col = new Uint8Array(tris * 9);
     const dv = new DataView(bytes.buffer);
     for (let t = 0; t < tris; t++) {
-      for (let k = 0; k < 9; k++) pos[t * 9 + k] = dv.getInt16(t * 20 + k * 2, true) / 500;
-      const c = colors[bytes[t * 20 + 18]];
-      joints.fill(bytes[t * 20 + 19], t * 3, t * 3 + 3);
-      for (let v = 0; v < 3; v++) col.set(c, t * 9 + v * 3);
+      for (let k = 0; k < 9; k++) pos[t * 9 + k] = dv.getInt16(t * 23 + k * 2, true) / 500;
+      const c = colors[bytes[t * 23 + 18]];
+      joints.fill(bytes[t * 23 + 19], t * 3, t * 3 + 3);
+      for (let v = 0; v < 3; v++) { const ao = bytes[t * 23 + 20 + v] / 255; for (let k = 0; k < 3; k++) col[t * 9 + v * 3 + k] = c[k] * ao; }
     }
-    return this.mesh(pos, col, joints);
+    return this.mesh(pos, col, joints, joints.some(j => j) ? { angle: 62, blend: .75 } : { angle: 38, blend: .6 });
   }
   flat(rgb, n, r) {
     const pos = [], col = [];
@@ -148,6 +171,11 @@ class View {
     const pos = new Float32Array([-.5, 0, -.5, -.5, 0, .5, .5, 0, .5, -.5, 0, -.5, .5, 0, .5, .5, 0, -.5]);
     const col = []; for (let i = 0; i < 6; i++) col.push(...rgb.map(v => v * 255));
     return this.mesh(pos, new Uint8Array(col));
+  }
+  pool(rgb, r, y) {
+    const pos = [], col = [], n = 14, at = i => { const a = (i % n) / n * 6.2832, k = r * (1 + .09 * Math.sin(a * 3 + 1) + .06 * Math.sin(a * 5)); return [Math.cos(a) * k, y, Math.sin(a) * k]; };
+    for (let i = 0; i < n; i++) { pos.push(0, y, 0, ...at(i + 1), ...at(i)); for (let k = 0; k < 3; k++) col.push(...rgb.map(v => v * 255)); }
+    return this.mesh(new Float32Array(pos), new Uint8Array(col));
   }
   terrain(pos, col) {
     const old = this.meshes.land; if (old) for (const k of ['p', 'n', 'c', 'j']) this.gl.deleteBuffer(old[k]);

@@ -2,6 +2,7 @@
 import math
 import numpy as np
 from lowpoly import *
+import animals
 
 S = []
 def asset(name, folder, note=''):
@@ -131,20 +132,33 @@ def _(r,l):
     return m + box(.12,.14,.04,'hazard',y=.34,z=.32)
 
 @asset('SM_Deer_A','Wildlife','faces +Z')
-def _(r,l):
-    m = box(.42,.42,.9,'brown_cap',y=.6) + beam([0,.9,.35],[0,1.35,.62],.12,'brown_cap',.09,6) + box(.22,.2,.34,'brown_cap',y=1.27,z=.7)
-    m += box(.1,.08,.06,'black',y=1.29,z=.89) + box(.16,.16,.08,'cream',y=.76,z=-.48)
-    for x in (-.15,.15):
-        for z in (-.34,.34): m += beam([x,0,z],[x,.66,z],.035,'bark_d',.07,5)
-        m += beam([x*.6,1.45,.6],[x*2,1.75,.52],.025,'cream') + beam([x*1.4,1.62,.55],[x*1.6,1.82,.68],.018,'cream')
-    return m
+def _(r,l): return animals.build('SM_Deer_A')[0]
 
 @asset('SM_CarWreck_A','Ruins')
 def _(r,l):
-    m = box(1.7,.45,.85,'rust',y=.25) + hull([[x,y,z] for x,y in [(-.55,.7),(.35,.7),(-.4,1.15),(.15,1.15)] for z in (-.4,.4)],'metal')
-    for x in (-.55,.55):
-        for z in (-.43,.43): m += beam([x,.22,z-.07],[x,.22,z+.07],.22,'black',n=8)
-    return m.rot(y=12) + box(.4,.06,.3,'metal_d',x=.9,z=.6).rot(y=30)
+    """An abandoned saloon: sunken on one side, bonnet up, glass gone dull, rust through the paint."""
+    def slab(profile, half, color, top=1.0):
+        return hull([[x, y, z*(half if y < .5 else half*top)] for x, y in profile for z in (-1, 1)], color)
+    body = slab([(-1.02,.24),(1.0,.24),(1.06,.4),(.98,.56),(.42,.62),(-.72,.64),(-1.04,.54)], .5, 'rust')
+    body += slab([(-.66,.62),(.36,.6),(.14,.98),(-.42,1.0)], .47, 'metal', .86)
+    body += slab([(-.44,.99),(.16,.97),(.1,1.05),(-.38,1.07)], .41, 'rust', .96)
+    for side in (-1, 1):                                        # side windows, pillar, door seam and handle
+        for x0, x1, x2, x3 in ((-.56,-.2,-.2,-.4), (-.14,.25,.1,-.14)):
+            body += hull([[x, y, side*z] for x, y, z in ((x0,.69,.47),(x1,.68,.47),(x2,.93,.432),(x3,.94,.432))]+[[x, y, side*(z-.02)] for x, y, z in ((x0,.69,.47),(x1,.68,.47),(x2,.93,.432),(x3,.94,.432))], 'metal_d')
+        body += box(.02,.3,.012,'black',x=-.17,y=.3,z=side*.503) + box(.1,.028,.02,'metal_l',x=-.29,y=.53,z=side*.505)
+        body += box(.34,.17,.014,'wood_d',x=.55,y=.3,z=side*.501) + box(.2,.1,.016,'rust',x=-.72,y=.42,z=side*.502)
+    body += hull([[x, y, z] for x, y in ((.4,.61),(.2,.93),(.38,.6),(.18,.92)) for z in (-.4,.4)], 'metal_d')   # windscreen
+    body += box(.62,.04,.9,'metal_d',x=.62,y=.56) + hull([[x, y, z] for x, y in ((.42,.62),(.44,.66),(.86,.98),(.9,.95)) for z in (-.44,.44)], 'rust')   # open bonnet over the engine bay
+    body += box(.3,.14,.36,'black',x=.66,y=.5) + box(.14,.1,.18,'metal',x=.62,y=.6,z=.1) + cyl(.08,.1,'metal_l',x=.76,y=.56,z=-.14)
+    for x, c in ((1.04,'metal_l'),(-1.05,'metal_d')): body += box(.1,.12,1.04,c,x=x,y=.24)
+    for z in (-.3,.3): body += box(.04,.1,.18,'cream',x=1.05,y=.42,z=z) + box(.04,.09,.14,'red',x=-1.06,y=.42,z=z)
+    m = body.rot(z=-3)
+    for x in (-.66,.66):
+        for z in (-.49,.49):
+            if x > 0 and z > 0: m += cyl(.09,.14,'metal_d',x=x,y=.02,z=z-.07).rot(x=0); continue     # one wheel gone
+            m += beam([x,.23,z-.09],[x,.23,z+.09],.235,'black',n=12) + beam([x,.23,z-.1],[x,.23,z+.1],.12,'metal',n=8) + beam([x,.23,z-.11],[x,.23,z+.11],.045,'rust',n=6)
+    m += beam([1.05,.07,.82],[1.05,.07,1.0],.22,'black',n=12) + box(.45,.04,.3,'rust',x=.2,y=.01,z=.86).rot(y=18)
+    return m.rot(y=12)
 def walls(r,w,d,hs,c):
     """Broken walls: segments of random height around a w x d footprint."""
     m = box(w+.3,.12,d+.3,'concrete_d')

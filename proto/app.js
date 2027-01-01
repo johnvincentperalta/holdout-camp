@@ -80,21 +80,48 @@ function drawBuilding(type, b, o) {
   if (b.done && !o.alpha) for (const [m, dx, dz, k] of PROPS[type] || []) view.draw(m, x + dx, 0, z + dz, 0, { scale: k, tint: o.tint });
   if (type === 'windmill') view.draw('SM_WindmillBlades_A', x + Math.sin(yaw) * .48, 3.82 * (o.sy || 1), z + Math.cos(yaw) * .48, yaw, Object.assign({ roll: o.alpha ? 0 : clock * (G.weather === 'storm' ? 5 : 1.8) }, o));
 }
+/* animals: legs, head and tail follow how far the creature has really moved since the last frame */
+const herd = new Map(), STEP = { SM_Deer_A: [1.5, 3], SM_Goat_A: [.75, 9], SM_Dog_A: [.8, 1.8], SM_Wolf_A: [1.4, 3], SM_Rabbit_A: [.75, 0], SM_Chicken_A: [.3, 9], SM_Crow_A: [.3, 9] };
+function critter(key, name, x, z, yaw, o = {}) {
+  const [stride, fast] = STEP[name], k = o.scale || 1;
+  let st = herd.get(key);
+  if (!st) herd.set(key, st = { x, z, at: clock, phase: Math.random(), move: 0, pace: 0, graze: 0, frame: 0 });
+  if (st.frame !== frameNo) {
+    st.frame = frameNo;
+    const dt = Math.max(0, Math.min(.1, clock - st.at)), far = Math.hypot(x - st.x, z - st.z), ease = r => 1 - Math.exp(-r * dt);
+    st.at = clock; st.x = x; st.z = z;
+    if (far < 1.5 && dt) {
+      st.phase = (st.phase + far / (stride * k)) % 1;
+      st.pace += (far / dt - st.pace) * ease(6);
+      st.move += (Math.min(1, far / dt / (stride * k * .7)) - st.move) * ease(9);
+    } else if (dt) st.move *= 1 - ease(9);
+    if (st.move < .02) st.move = 0;
+    st.graze += ((o.graze && st.move < .1 ? 1 : 0) - st.graze) * ease(4);
+    const gait = name === 'SM_Rabbit_A' ? 'hop' : st.pace > fast ? 'gallop' : st.pace > fast * .55 ? 'trot' : 'walk';
+    st.bones = window.Anim.beast(window.BEASTS[name], { phase: st.phase, move: st.move, gait, graze: st.graze, attack: o.attack, fly: o.fly, wag: o.wag, t: clock, id: o.id || 0 });
+  }
+  view.draw(name, x, o.y || 0, z, yaw, { bones: st.bones, scale: k, tint: o.tint });
+}
 /* animals that live at a building: purely for show */
 function livestock() {
-  const mill = (b, n, name, r, pace, k) => { for (let i = 0; i < n; i++) {
-    const a = clock * pace * (i % 2 ? -1 : 1) + i * 2.1 + b.id, w = r * (.55 + .45 * Math.sin(clock * .23 + i * 3 + b.id));
-    const peck = Math.sin(clock * 1.3 + i * 2 + b.id) > .3;   // stop now and then to feed
-    view.draw(name, b.x + Math.cos(a) * w, peck ? 0 : Math.abs(Math.sin(clock * 7 + i * 2)) * .05, b.z + Math.sin(a) * w, Math.atan2(-Math.sin(a), Math.cos(a)) * (i % 2 ? -1 : 1), { scale: k, pitch: peck ? Math.max(0, Math.sin(clock * 8 + i)) * .45 : Math.sin(clock * 7 + i * 2) * .06 });
+  const mill = (b, n, name, r, k) => { for (let i = 0; i < n; i++) {
+    // wander round in short walks with a stop to feed between them
+    const span = 5 + i, u = (clock + i * 3.1 + b.id) / span, leg = Math.floor(u), f = Math.min(1, (u - leg) / .6), s = f * f * (3 - 2 * f);
+    const spot = n => { const a = n * 2.4 + i * 2.1 + b.id, w = r * (.35 + .65 * Math.abs(Math.sin(n * 1.7 + i))); return [b.x + Math.cos(a) * w, b.z + Math.sin(a) * w]; };
+    const from = spot(leg), to = spot(leg + 1), going = f < 1;
+    critter('pen' + b.id + ':' + i, name, from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s, Math.atan2(to[0] - from[0], to[1] - from[1]), { scale: k, graze: !going, id: i });
   } };
   for (const b of G.buildings) {
     if (!b.done) continue;
-    if (b.type === 'coop') mill(b, G.night ? 1 : 3, 'SM_Chicken_A', 1.4, .25, 1.25);
-    else if (b.type === 'goatpen') mill(b, 2, 'SM_Goat_A', 1.1, .08, 1);
+    if (b.type === 'coop') mill(b, G.night ? 1 : 3, 'SM_Chicken_A', 1.3, 1.15);
+    else if (b.type === 'goatpen') mill(b, 2, 'SM_Goat_A', 1.1, .95);
     else if (b.type === 'beehive' && !G.night && !G.cold()) for (let i = 0; i < 6; i++) view.draw('bolt', b.x + Math.cos(clock * 2.3 + i) * (.4 + i * .08), 1 + Math.sin(clock * 3 + i * 2) * .3, b.z + Math.sin(clock * 1.9 + i * 1.7) * .7, 0, { scale: .3 });
   }
-  for (const d of G.dogs) { const run = d.px !== undefined && Math.hypot(d.x - d.px, d.z - d.pz) > .002; view.draw('SM_Dog_A', d.x, run ? Math.abs(Math.sin(clock * 10)) * .1 : 0, d.z, d.yaw, { pitch: run ? Math.sin(clock * 10) * .14 : 0 }); d.px = d.x; d.pz = d.z; }
-  for (const c of G.crows) for (let i = 0; i < 4; i++) view.draw('SM_Crow_A', c.x + Math.cos(i * 1.8) * .9, .25 + Math.max(0, Math.sin(clock * 6 + i * 2)) * .12, c.z + Math.sin(i * 2.4) * .9, i * 1.7 + Math.sin(clock + i), { scale: 1.5 });
+  for (const d of G.dogs) critter(d, 'SM_Dog_A', d.x, d.z, d.yaw, { wag: 9, id: d.id || 1 });
+  for (const c of G.crows) for (let i = 0; i < 4; i++) {
+    const hop = Math.max(0, Math.sin(clock * 6 + i * 2) - .7) * .5;
+    critter(c.x + ':' + c.z + ':' + i, 'SM_Crow_A', c.x + Math.cos(i * 1.8) * .9, c.z + Math.sin(i * 2.4) * .9, i * 1.7 + Math.sin(clock * .4 + i), { scale: 1.5, y: hop, graze: hop === 0, id: i });
+  }
 }
 /* loose things that collect where work happens */
 function clutter() {
@@ -135,14 +162,15 @@ function drawNode(n) {
   else if (n.type === 'mushroom') view.draw('SM_Mushrooms_A', n.x, 0, n.z, n.id, { scale: 1.4 });
   else if (n.type === 'herb') view.draw('SM_Flowers_White_A', n.x, 0, n.z, n.id, { scale: 1.3 });
   else {
-    view.draw('water', n.x, 0, n.z, 0);
+    view.draw('shore', n.x, 0, n.z, n.id * 1.7, { tint: G.weather === 'snow' ? [.9, .92, .96, .7] : undefined });
+    view.draw('water', n.x, 0, n.z, n.id * 2.4);
     if (n.id % 3 === 0) view.draw('SM_Cattails_A', n.x + .7, 0, n.z - .6, n.id);
     if (n.id % 3 === 1 && !G.cold()) view.draw('SM_LilyPads_A', n.x - .2, .02, n.z + .3, n.id);
   }
 }
 
 /* ---------- characters ---------- */
-const HIPS = window.CHARS.hips;
+const HIPS = window.CHARS.hips, BIG = 1.14;   // people are drawn a touch over life size so they read on a phone
 const OUTFITS = { worker: ['Worker', 'Hoodie', 'Denim'], gatherer: ['Gatherer', 'Masked'], hunter: ['Hunter', 'Camo'], soldier: ['Soldier', 'Military'], engineer: ['Engineer', 'Jumpsuit'] };
 const CROWD = { screamer: ['Mutant'], walker: ['Walker', 'Civilian', 'Nurse', 'Police', 'Hazmat', 'Cone'], infected: ['Infected', 'Mutant'],
   crawler: ['Walker', 'Civilian'], stalker: ['Runner'], bloater: ['Infected'], brute: ['Heavy'], burner: ['Mutant'], howler: ['Mutant'] };
@@ -166,19 +194,46 @@ function clipFor(u) {
   if (u.anim === 'work') {
     tool = null; clip = 'Work';
     if (u.fighting) clip = 'Fight';
-    else if (t === 'gather') { clip = 'Gather'; tool = u.task.res === 'wood' && u.task.target.type === 'tree' ? 'Axe' : u.task.res === 'food' ? null : 'Hammer'; if (u.task.res === 'food') clip = 'Harvest'; }
+    else if (t === 'gather') {
+      const tree = u.task.res === 'wood' && u.task.target.type === 'tree';
+      clip = u.task.res === 'food' ? 'Harvest' : tree ? 'Gather' : 'Mine'; tool = u.task.res === 'food' ? null : tree ? 'Axe' : 'Hammer';
+    }
     else if (t === 'build' || t === 'repair' || t === 'service') { clip = 'Build'; tool = 'Hammer'; }
     else if (t === 'clear') { clip = 'Gather'; tool = 'Axe'; }
     else if (t === 'burn') clip = 'Harvest';
     else if (t === 'farm') { clip = u.task.target.stage === 3 ? 'Harvest' : 'Farm'; tool = clip === 'Farm' ? 'Hoe' : null; }
     else if (t === 'eat' || t === 'sip') clip = 'Eat';
     else if (t === 'train') clip = 'Fight';
+    else if (t === 'craft') {
+      clip = u.task.make === 'meals' ? 'Cook' : u.task.target.type === 'forge' ? 'Mine' : 'Work';
+      if (clip === 'Mine') tool = 'Hammer';
+    }
+    else if (t === 'study') clip = 'Read';
+    else if (t === 'treat') clip = 'Tend';
+    else if (t === 'draw') clip = 'Draw';
+    else if (t === 'douse') clip = 'Douse';
+    else if (t === 'fish') clip = 'Fish';
   }
+  // people who have stopped beside each other talk, taking turns
+  if (clip === 'Idle' && t === 'social') clip = 'Talk';
   return [clip, tool];
+}
+/* each kind of walking dead carries itself its own way */
+function zombieClip(e) {
+  if (e.anim === 'attack') return 'Attack';
+  if (e.type === 'screamer' || e.type === 'howler') { if (e.anim === 'idle' || (clock + e.id * 1.3) % 9 < 2.4) return 'Scream'; }
+  if (e.anim === 'idle') return 'Idle';
+  if (e.crawl) return 'Crawl';
+  if (e.type === 'runner') return 'Chase';
+  if (e.type === 'infected') return 'Run';
+  if (e.type === 'stalker') return 'Prowl';
+  if (e.type === 'brute' || e.type === 'heavy' || e.type === 'bloater') return 'Stomp';
+  if (e.nest) return 'Wander';
+  return ['Walk', 'Limp', 'Walk', 'Lurch'][e.id % 4];
 }
 const seen = new Map();
 /* metres covered by one turn of each moving clip, so feet keep up with the ground instead of sliding */
-const STRIDE = { Walk: 1.35, Run: 2.3, Chase: 2.1, Wander: .95, Carry: 1.2, Crawl: .8 };
+const STRIDE = { Walk: 1.35, Run: 2.3, Chase: 2.1, Wander: .95, Carry: 1.2, Crawl: .8, Limp: 1.05, Lurch: 1.2, Stomp: 1.4, Prowl: 1.6 };
 const turnTo = (a, b) => { let d = (b - a) % 6.2832; if (d > 3.1416) d -= 6.2832; if (d < -3.1416) d += 6.2832; return d; };
 const clamp1 = (v, m) => Math.max(-m, Math.min(m, v));
 /* works out once per frame how a body is moving, then draws it (again for each shadow pass) */
@@ -211,7 +266,7 @@ function animate(e) {
   st.look += ((near ? clamp1(turnTo(st.yaw, Math.atan2(near.x - e.x, near.z - e.z)), 1.1) : Math.sin(clock * .5 + e.id) * .25) - st.look) * ease(5);
 
   let clip, tool = null;
-  if (e.kind === 'zombie') clip = e.anim === 'idle' ? 'Idle' : e.crawl ? 'Crawl' : e.anim === 'attack' ? 'Attack' : e.type === 'runner' ? 'Chase' : e.type === 'infected' ? 'Run' : e.nest ? 'Wander' : 'Walk';
+  if (e.kind === 'zombie') clip = zombieClip(e);
   else [clip, tool] = clipFor(e);
   if (st.hit > clock && (clip === 'Idle' || clip === 'Aim' || clip === 'Walk')) clip = 'Hit';
   if (clip !== st.clip) { st.from = st.clip ? [st.clip, st.time] : null; st.mix = 0; st.clip = clip; st.t0 = clock - (clip === 'Hit' ? 0 : (e.id % 7) * .13); }
@@ -221,7 +276,7 @@ function animate(e) {
   st.mix = Math.min(1, st.mix + dt / .18);
 
   // small movements layered over the clip
-  const still = clip === 'Idle' || clip === 'Aim', breath = still ? Math.sin(clock * 1.9 + e.id) * .03 : 0;
+  const still = clip === 'Idle' || clip === 'Aim' || clip === 'Talk', breath = still ? Math.sin(clock * 1.9 + e.id) * .03 : 0;
   const zed = e.kind === 'zombie', gait = Math.sin(st.phase * 6.2832), hurt = !zed && e.bleed > 0 ? .25 : 0;
   const add = st.add = { spine: [st.lean + hurt - st.jolt * .35, 0, st.bank * .5], chest: [breath - st.kick * .2, st.look * .25, st.bank * .5], head: [-st.lean * .5 - st.kick * .08, st.look * .7, 0] };
   if (zed && !e.crawl) {   // every one of them shambles a little differently
@@ -249,7 +304,7 @@ function planter(st, x, z, yaw, scale, moving) {
 function person(e) {
   const st = animate(e), y = e.tower ? ({ tower: 3, tower2: 4, tower3: 4.6 }[e.tower.type] || 0) : 0;
   const made = e.kind === 'zombie' && BUILD[e.type];
-  st.scale = e.job === 'child' ? .62 : made ? made[0] : 1; st.y = y;
+  st.scale = (e.job === 'child' ? .64 : made ? made[0] : 1) * BIG; st.y = y;
   drawChar(st.kind, st.px.x, y, st.pz.x, st.yaw, st.clip, st.time, st.tool, e.carry && st.clip === 'Carry' ? e.carry.res : null, st.scale, e.type === 'screamer' ? [.85, .2, .5, .45] : made ? made[1] : undefined, st);
 }
 function drawChar(kind, x, y, z, yaw, clip, time, tool, load, scale, tint, mod) {
@@ -372,19 +427,19 @@ function scene() {
     if (b.done) drawBuilding(b.type, b, { tint: b.hp < DEFS[b.type].hp * .5 || b.broken ? [.35, .1, .05, .35] : undefined, glow: b.type === 'campfire' || b.type === 'lantern' || b.type === 'lamp' && G.power.on });
     else { view.draw('pad', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.8, tint: [.55, .4, .22, 1] }); drawSite(b); }
   }
-  for (const d of G.deer) view.draw(d.sp === 'rabbit' ? 'SM_Rabbit_A' : 'SM_Deer_A', d.x, d.to ? Math.abs(Math.sin(clock * 9 + d.id)) * (d.sp ? .25 : .1) : 0, d.z, d.yaw, { scale: d.sp ? 1.3 : 1, pitch: d.to ? Math.sin(clock * 9 + d.id) * (d.sp ? .28 : .09) : Math.max(0, Math.sin(clock * .7 + d.id)) * .22 });
+  for (const d of G.deer) critter(d, d.sp === 'rabbit' ? 'SM_Rabbit_A' : 'SM_Deer_A', d.x, d.z, d.yaw, { scale: d.sp ? 1.25 : 1, graze: !d.to && Math.sin(clock * .35 + d.id) > -.2, id: d.id });
   livestock(); clutter();
   for (const u of G.units) if (!u.inside) person(u);
-  for (const b of G.bodies) if (!rags.has(b.seed)) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30);
+  for (const b of G.bodies) if (!rags.has(b.seed)) drawChar('Z_' + (CROWD[b.type] ? CROWD[b.type][b.seed % CROWD[b.type].length] : cap1(b.type)), b.x, 0, b.z, b.yaw, 'Die', 30, null, null, BIG);
   for (const g of G.graves) view.draw('grave', g.x, 0, g.z, 0);
-  if (G.trader) drawChar('S_Jumpsuit', G.stores.x - 2.2, 0, G.stores.z + 1.2, .8, 'Idle', clock);
+  if (G.trader) drawChar('S_Jumpsuit', G.stores.x - 2.2, 0, G.stores.z + 1.2, .8, 'Idle', clock, null, null, BIG);
   for (const b of G.buildings) if (b.fire > 0) for (let k = 0; k < 6; k++) {
     const a = k * 2.4 + b.id, x = b.x + Math.cos(a) * b.w * .7, z = b.z + Math.sin(a) * b.d * .7, f = (clock * 1.7 + k * .37) % 1;
     view.draw('flame', x, .4 + (k % 3) * .7, z, a, { scale: .9 + Math.sin(clock * 11 + k) * .25, glow: true });
     view.draw('smoke', x + f, 2.4 + f * 3, z, a, { scale: 1 - f * .5 });
   }
   for (const z of G.zombies) {
-    if (z.type === 'wolf') view.draw('SM_Wolf_A', z.x, z.anim === 'idle' ? 0 : Math.abs(Math.sin(clock * 11 + z.id)) * .12, z.z, z.yaw, st_hit(z));
+    if (z.type === 'wolf') critter(z, 'SM_Wolf_A', z.x, z.z, z.yaw, Object.assign({ attack: z.anim === 'attack' ? 1 : 0, id: z.id }, st_hit(z)));
     else person(z);
   }
   fallen();
@@ -408,13 +463,19 @@ function land(field) {
   for (const c in G.paths) if (G.paths[c] > 1) { const p = fineAt(+c), x = (p.x + N) / CELL, y = (p.z + N) / CELL, i = Math.floor(x), j = Math.floor(y), v = Math.min(8, G.paths[c]) * .022;
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wear(i + a, j + b, v * (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j)); }
   const earth = G.weather === 'snow' ? [.72, .72, .74] : [.6, .48, .29];
+  // colour is chosen at each corner and blends across the ground, so the field reads as soft patches, not tiles
+  const tones = new Map(), ss = (lo, hi, v) => { const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+  const tone = (i, j) => {
+    const key = j * 1000 + i; let c = tones.get(key); if (c) return c;
+    const m = noise(i, j, 7), f = noise(i + 40, j + 70, 2.2), dry = ss(.54, .68, m), lush = 1 - ss(.32, .46, m);
+    c = field.map((v, k) => v * (.94 + f * .12) * (1 - dry * [.14, .1, .08][k]) * (1 + lush * [.1, .04, -.1][k]));
+    const w = Math.min(.85, worn.get(key) || 0), t = .85 + noise(i + 9, j, 1.3) * .3;
+    c = c.map((v, k) => Math.min(255, (v + (earth[k] * t - v) * w) * 255)); tones.set(key, c); return c;
+  };
   for (let j = -7; j < N + 7; j++) for (let i = -7; i < N + 7; i++) {
     for (const [half, tri] of [[0, [[i, j], [i, j + 1], [i + 1, j + 1]]], [1, [[i, j], [i + 1, j + 1], [i + 1, j]]]]) {
-      const x = i + half * .5, y = j + .5 - half * .5, m = noise(x, y, 7), f = noise(x + 40, y + 70, 3);
-      let c = field.map(v => v * (.9 + f * .2));
-      if (m > .58) c = [c[0] * .86, c[1] * .9, c[2] * .92]; else if (m < .38) c = [c[0] * 1.1, c[1] * 1.04, c[2] * .9];
-      for (const [a, b] of tri) { const w = Math.min(.85, worn.get(b * 1000 + a) || 0), t = .85 + noise(a + 9, b, 1.3) * .3;
-        pos.push(...corner(a, b)); col.push(...c.map((v, k) => Math.min(255, (v + (earth[k] * t - v) * w) * 255))); }
+      const shade = .975 + noise(i + half * .5 + 90, j + 30, .9) * .05;
+      for (const [a, b] of tri) { pos.push(...corner(a, b)); col.push(...tone(a, b).map(v => Math.min(255, v * shade))); }
     }
   }
   view.terrain(new Float32Array(pos), new Uint8Array(col));
@@ -552,8 +613,12 @@ function placeThree() {
   for (let k = 0; k < 3 && tool; k++) { if (!G.place(tool.type, tool.i, tool.j, tool.rot)) break; remember(tool.i, tool.j); advance(); n++; }
   if (!n) toast('The next spot in the pattern is taken.', 'warn');
 }
+const OPENERS = { buildPanel: 'bBuild', peoplePanel: 'bPeople', researchPanel: 'bResearch', tripPanel: 'bTrips', statsPanel: 'bStats', ordersPanel: 'bOrders', tradePanel: 'bTrade', visitPanel: 'bVisit', menuPanel: 'bMenu' };
+const CLOSE = '<button class="close" data-close aria-label="Close">×</button>';
+for (const h of document.querySelectorAll('.drawer h2')) h.insertAdjacentHTML('beforeend', CLOSE);
 function show(panel) {
   for (const id of PANELS) $(id).hidden = id !== panel;
+  for (const id in OPENERS) $(OPENERS[id]).classList.toggle('on', id === panel);
   if (panel) refresh();
 }
 const jobSelect = u => u.job === 'child' ? '<span>Child</span>' : `<select id="job${u.id}" data-unit="${u.id}" aria-label="Job for ${u.name}">${JOBS.map(j => `<option value="${j}" ${u.job === j ? 'selected' : ''}>${cap1(j)}</option>`).join('')}</select>`;
@@ -677,11 +742,11 @@ function infoPanel() {
     if (sel.upgrading) h += `<button data-act="cancel">Cancel upgrade</button>`;
     if (!def.fixed) h += `<button data-act="move">Move or rotate</button><button class="danger" data-act="demolish">${sel.armed ? 'Tap again to remove' : site && !sel.upgrading ? 'Cancel building' : 'Demolish'}<span>Returns ${costText(G.refundOf(sel)) || 'nothing'}</span></button>`;
   }
-  setHTML($('info'), h);
+  setHTML($('info'), h.replace('</h2>', CLOSE + '</h2>'));
 }
 function refresh() {
   const under = Math.round($('clock').getBoundingClientRect().bottom - $('stage').getBoundingClientRect().top) + 6; // keep Pause reachable
-  for (const id of PANELS) if (id !== 'buildPanel') $(id).style.top = under + 'px';
+  for (const id of PANELS) if (id !== 'buildPanel') $(id).style.top = innerHeight > innerWidth ? '' : under + 'px';
   for (const r of RES) { const el = $('r_' + r); el.textContent = G.res[r]; el.parentElement.classList.toggle('low', (r === 'food' || r === 'water') && G.res[r] < 8); }
   $('r_pop').textContent = G.units.length + '/' + G.beds();
   $('r_power').textContent = G.power.supply + '/' + G.power.demand; $('r_power').parentElement.classList.toggle('low', G.power.demand > G.power.supply);
@@ -749,7 +814,7 @@ function save() {
 }
 function stored() { try { const s = localStorage.getItem(SAVE); return s ? new Game(0, s) : null; } catch (_) { return null; } }
 function open_(game) {
-  G = game; sel = null; follow = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); rags.clear();
+  G = game; sel = null; follow = null; setTool(null); show(null); $('over').hidden = true; $('toasts').textContent = ''; seen.clear(); rags.clear(); herd.clear();
   view.cam = { x: 0, z: 1, zoom: 15, yaw: 0.7 }; window.game = G;
 }
 function begin(game) { open_(game); started = true; speed = 1; pressSpeed(); $('intro').hidden = true; }
@@ -764,6 +829,7 @@ let armedNew = false;
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b || b.disabled) return;
   const d = b.dataset;
+  if (d.close !== undefined) { sel = null; return show(null); }
   if (TOGGLE[b.id]) { setTool(null); return show($(TOGGLE[b.id]).hidden ? TOGGLE[b.id] : null); }
   if (d.cat) { cat = d.cat; return buildList(); }
   if (d.build) return setTool(d.build);
@@ -817,7 +883,7 @@ document.addEventListener('click', ev => {
     case 'bNew':
       if (!armedNew) { armedNew = true; b.textContent = 'Tap again to abandon this camp'; setTimeout(() => { armedNew = false; b.textContent = 'Start a new camp'; }, 3000); return; }
       armedNew = false; b.textContent = 'Start a new camp'; try { localStorage.removeItem(SAVE); } catch (_) { /* ignore */ } begin(fresh()); break;
-    case 'bAnyway': document.body.classList.add('anyway'); break;
+    case 'bMore': b.setAttribute('aria-pressed', $('res').classList.toggle('all')); break;
   }
 });
 document.addEventListener('change', ev => {

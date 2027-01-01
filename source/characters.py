@@ -29,6 +29,20 @@ BI = {b[0]:i for i,b in enumerate(BONES)}
 BIND = np.array([b[2] for b in BONES],float)
 PARENT = [BI[b[1]] if b[1] else -1 for b in BONES]
 
+def proportion(V, J):
+    """Figures are seen from far above on a small screen: a bigger head and fuller limbs read much better."""
+    V = V.copy()
+    for i, (name, _, _) in enumerate(BONES):
+        m = J == i
+        if not m.any(): continue
+        pts = V[m]; c = BIND[i]
+        if name == 'head': pts = c + (pts-c)*[1.17, 1.14, 1.17]
+        elif name.startswith(('upperArm', 'lowerArm')): pts[..., 1:] = c[1:] + (pts[..., 1:]-c[1:])*1.14
+        elif name.startswith('hand'): pts = c + (pts-c)*1.14
+        elif name.startswith(('upperLeg', 'lowerLeg')): pts[..., [0, 2]] = c[[0, 2]] + (pts[..., [0, 2]]-c[[0, 2]])*1.12
+        V[m] = pts
+    return V
+
 class Body:
     def __init__(s): s.v, s.c, s.j = [], [], []
     def add(s, bone, mesh, color):
@@ -64,7 +78,7 @@ class Body:
     def done(s): return np.concatenate(s.v), np.array(s.c), np.array(s.j)
 
 def humanoid(p, lod):
-    b = Body(); hi = not lod; n = 8 if hi else 6
+    b = Body(); hi = not lod; n = 10 if hi else 6
     w = p.get('girth',1.0); fem = p.get('fem',False); skin = p['skin']; shirt = p['shirt']; pants = p.get('pants','3c4a63')
     sleeve = p.get('sleeve',shirt); hair = p.get('hair','3b2417'); shoes = p.get('shoes','352a20'); zombie = p.get('zombie',False)
     jacket = p.get('jacket'); torso = jacket or shirt
@@ -114,7 +128,7 @@ def humanoid(p, lod):
 
     # ----- neck and head -----
     b.loft('head',skin, [(1.45,0,-.006,.064*p.get('neck',max(1,w*.85)),.062*p.get('neck',1)),(1.57,0,0,.055*p.get('neck',max(1,w*.85)),.056*p.get('neck',1))], 8 if hi else 6, caps=(False,False))
-    hn = 8 if hi else 6
+    hn = 11 if hi else 6
     b.loft('head',skin, [(1.545,0,.028,.052,.064),(1.578,0,.012,.092,.108),(1.645,0,0,.118,.128),(1.72,0,0,.125,.13),(1.79,0,-.008,.112,.12),(1.825,0,-.012,.07,.08)], hn)
     fz = .128*math.cos(math.pi/hn)+.001
     if hi:
@@ -323,7 +337,8 @@ def humanoid(p, lod):
         if hi:
             b.box('head',p['sac'],0,1.55,.12, .03,.075,.03,top=1.6); b.box('head',p['sac'],.03,1.50,.12, .018,.04,.018)
             for x,y in ((-.13,1.3),(.14,1.2),(.1,1.42)): patch(p['sac'], x*.9, y, .045, .045, .03)
-    return b.done()
+    V, col, J = b.done()
+    return proportion(V, J), col, J
 
 SKIN, TAN, PALE = 'e0ac7d','b97f55','f0c49c'
 SURVIVORS = {
@@ -402,14 +417,18 @@ def apply(V, J, mats):
     return np.einsum('nij,nkj->nki', M[:,:3,:3], V) + M[:,None,:3,3]
 
 # ---------- poses ----------
-def pose(lean=0, head=0, twist=0, hip=0, hipz=0, la=(0,10), ra=(0,10), ll=(0,0), rl=(0,0), spread=(10,10), dy=0, dz=0):
-    """la/ra = (shoulder pitch, elbow bend); negative pitch swings forward. ll/rl = (hip pitch, knee bend)."""
+def pose(lean=0, head=0, twist=0, hip=0, hipz=0, la=(0,10), ra=(0,10), ll=(0,0), rl=(0,0), spread=(10,10), dy=0, dz=0,
+         hipy=0, turn=0, tilt=0, side=0, inward=(0,0), splay=(0,0)):
+    """la/ra = (shoulder pitch, elbow bend); negative pitch swings forward. ll/rl = (hip pitch, knee bend).
+    twist turns the chest, hipy the pelvis, turn/tilt the head; side bends the spine sideways;
+    inward brings a raised arm across the body; splay opens a leg outwards."""
     P = {n:q() for n,_,_ in BONES}
-    P['hips'] = q(('x',hip),('z',hipz)); P['spine'] = q(('x',lean*.5),('y',twist*.5)); P['chest'] = q(('x',lean*.5),('y',twist*.5)); P['head'] = q(('x',head))
-    for s,k,arm,leg,sp in (('L',1,la,ll,spread[0]),('R',-1,ra,rl,spread[1])):
-        P['upperArm_'+s] = q(('z',-k*(90-sp)),('x',arm[0])); P['lowerArm_'+s] = q(('y',-k*arm[1]))
-        P['upperLeg_'+s] = q(('x',leg[0])); P['lowerLeg_'+s] = q(('x',leg[1]))
-        P['foot_'+s] = q(('x',-(leg[0]+leg[1]+hip)*.8 if abs(hip) < 30 else 0))
+    P['hips'] = q(('x',hip),('z',hipz),('y',hipy)); P['spine'] = q(('x',lean*.5),('z',side*.5),('y',twist*.45))
+    P['chest'] = q(('x',lean*.5),('z',side*.5),('y',twist*.55)); P['head'] = q(('x',head),('z',tilt),('y',turn))
+    for s,k,arm,leg,sp,inw,out in (('L',1,la,ll,spread[0],inward[0],splay[0]),('R',-1,ra,rl,spread[1],inward[1],splay[1])):
+        P['upperArm_'+s] = q(('z',-k*(90-sp)),('x',arm[0]),('y',-k*inw)); P['lowerArm_'+s] = q(('y',-k*arm[1]))
+        P['upperLeg_'+s] = q(('x',leg[0]),('z',k*out-hipz)); P['lowerLeg_'+s] = q(('x',leg[1]))
+        P['foot_'+s] = q(('x',-(leg[0]+leg[1]+hip)*.85 if abs(hip) < 30 else 0))
     return np.array([P[n] for n,_,_ in BONES]), np.array([0,dy,dz],float)
 
 S, Cs = lambda t: math.sin(2*math.pi*t), lambda t: math.cos(2*math.pi*t)
@@ -419,49 +438,118 @@ def lerp(t, keys):
         if t <= b:
             u = max(0,(t-a)/(b-a)); u = u*u*(3-2*u); return va+(vb-va)*u
     return keys[-1][1]
-def gait(t, stride, knee, arm, lean, elbow, **kw):
-    return pose(lean=lean, la=(arm*S(t),elbow), ra=(-arm*S(t),elbow),
-                ll=(-stride*S(t), knee*max(0,Cs(t))+5), rl=(stride*S(t), knee*max(0,-Cs(t))+5), **kw)
-def swing(t, up, down, lean0, lean1, two=True, stance=12):
-    a = lerp(t,[(0,down),(.55,up),(.72,down),(1,down)]); e = lerp(t,[(0,15),(.55,70),(.72,10),(1,15)])
-    return pose(lean=lerp(t,[(0,lean1),(.55,lean0),(.72,lean1),(1,lean1)]), head=8, la=(a,e) if two else (-15,35), ra=(a,e), ll=(-stance,stance), rl=(stance,8), spread=(2,2) if two else (10,12))
+def step(t, stride, knee, give):
+    """One leg through a stride: it swings through with a high knee, lands nearly straight and gives a little under the weight."""
+    return (-stride*S(t) - 4, knee*max(0,Cs(t))**1.4 + give*max(0,Cs(t-.36))**2 + 3)
+def gait(t, stride, knee, arm, lean, elbow, hips=6, give=12, **kw):
+    """Arms swing against the legs, the pelvis turns with the leading leg and the shoulders turn back against it."""
+    a = dict(lean=lean, head=-lean*.35, twist=hips*1.5*S(t), hipy=-hips*S(t), hipz=hips*.45*Cs(t), turn=-hips*.5*S(t),
+             la=(arm*S(t)+3, elbow + elbow*.8*max(0,-S(t))), ra=(-arm*S(t)+3, elbow + elbow*.8*max(0,S(t))),
+             ll=step(t, stride, knee, give), rl=step((t+.5)%1, stride, knee, give), spread=(9,9))
+    a.update(kw); return pose(**a)
+def strike(t, keys): return [lerp(t,[(time,v[i]) for time,v in keys]) for i in range(len(keys[0][1]))]
+
+def chop(t):     # both hands: wind up over the right shoulder, swing through low across the body, recover
+    a, e, tw, ln, sd, kn = strike(t, [(0,(-40,30,0,10,0,10)), (.44,(-125,72,-48,-6,-8,8)), (.6,(-52,8,30,26,8,26)), (.72,(-48,12,32,27,8,26)), (1,(-40,30,0,10,0,10))])
+    return pose(lean=ln, side=sd, twist=tw, hipy=tw*.25, turn=-tw*.6, head=8, la=(a,e+18), ra=(a,e), inward=(34,6), ll=(-18-kn*.3,kn+8), rl=(12,kn*.7+6), splay=(7,7), spread=(6,6))
+def mine(t):     # pick overhead and down onto something at knee height
+    a, e, ln, kn = strike(t, [(0,(-55,25,30,30)), (.46,(-168,55,-12,8)), (.6,(-34,6,46,44)), (.72,(-32,10,45,42)), (1,(-55,25,30,30))])
+    return pose(lean=ln, head=14, la=(a,e), ra=(a,e), inward=(22,16), ll=(-24-kn*.3,kn+10), rl=(8,kn*.6+8), splay=(8,8), spread=(5,5))
+def hammer(t):   # crouched at the work, left hand holding the piece, right hand driving nails
+    a, e = strike(t, [(0,(-62,50)), (.36,(-96,104)), (.52,(-44,24)), (.64,(-52,36)), (1,(-62,50))])
+    return pose(lean=26+3*S(t), head=16, twist=6*S(t), la=(-48,48), ra=(a,e), inward=(20,8), ll=(-52,70), rl=(10,62), splay=(6,6), spread=(8,12))
+def hoe(t):      # reach out, bite the soil and drag it back
+    a, e, ln = strike(t, [(0,(-46,35,22)), (.3,(-96,30,12)), (.5,(-52,6,40)), (.82,(-16,62,28)), (1,(-46,35,22))])
+    return pose(lean=ln, head=14, twist=-12, hipy=-4, turn=10, la=(a-4,e+12), ra=(a,e), inward=(30,4), ll=(-24,24), rl=(14,12), splay=(5,5), spread=(6,6))
+def harvest(t):  # squatting, picking with one hand then the other
+    return pose(lean=30+5*S(t*2), head=14, twist=10*S(t), turn=8*S(t), la=(-48-30*max(0,S(t)),18+34*max(0,-S(t))), ra=(-48-30*max(0,-S(t)),18+34*max(0,S(t))),
+                inward=(12,12), ll=(-92,124), rl=(-34,112), splay=(16,16), spread=(6,6))
+def work(t):     # assembling on a bench
+    return pose(lean=13+2*S(t), head=18+3*S(t*2), turn=9*S(t), twist=4*S(t), la=(-44+9*S(t*2),58+18*S(t)), ra=(-44-9*S(t*2),58-18*S(t)), inward=(20,20), ll=(-4,6), rl=(4,4), spread=(4,4))
+def cook(t):     # one hand on the pot, the other stirring in circles
+    return pose(lean=15+2*S(t), head=20, twist=7*S(t), la=(-34,62), ra=(-52+13*S(t),46+20*Cs(t)), inward=(8,14+22*Cs(t)), ll=(-3,5), rl=(3,4), spread=(6,8))
+def read(t):     # holding a book, nodding over it, turning a page now and then
+    flick = max(0,S(t*1.0-.1))**8
+    return pose(lean=6+1.5*S(t), head=22+4*S(t*2), turn=10*S(t), la=(-34,96), ra=(-34-10*flick,96-34*flick), inward=(26,26+18*flick), ll=(0,3), rl=(-3,6), spread=(2,2))
+def tend(t):     # down on one knee beside a patient
+    return pose(lean=24+3*S(t), head=16, turn=5*S(t), la=(-52+7*S(t),34+10*S(t*2)), ra=(-52-7*S(t),34-10*S(t*2)), inward=(16,16), ll=(-84,92), rl=(10,100), spread=(6,6))
+def pump(t):     # hauling a bucket up, hand over hand
+    u = lerp(t,[(0,0),(.5,1),(1,0)])
+    return pose(lean=30-28*u, head=12, la=(-78+38*u,14+74*u), ra=(-40-38*u,88-74*u), inward=(14,14), ll=(-22+14*u,30-20*u), rl=(10,18-10*u), splay=(8,8), spread=(5,5))
+def throw(t):    # swinging a bucket of water at the flames
+    a, e, tw, ln = strike(t, [(0,(-30,40,0,14)), (.4,(12,62,-44,18)), (.6,(-104,12,34,8)), (.74,(-96,16,30,10)), (1,(-30,40,0,14))])
+    return pose(lean=ln, twist=tw, turn=-tw*.5, la=(a,e+10), ra=(a,e), inward=(24,10), ll=(-30,34), rl=(20,16), splay=(6,6), spread=(8,8))
+def fish(t):     # rod held out, with a twitch and a lift now and then
+    bite = max(0,S(t))**10
+    return pose(lean=6-12*bite, head=12, turn=4*S(t*2), la=(-40-34*bite,56), ra=(-48-42*bite+2*S(t*3),40+20*bite), inward=(24,10), ll=(-12,12), rl=(10,8), splay=(6,6), spread=(4,6))
+def talk(t):     # weight on one leg, a hand doing the explaining
+    u = max(0,S(t))
+    return pose(lean=2+3*S(t*2), head=4*S(t*3), turn=12*S(t), tilt=5*S(t*2), hipz=4, twist=7*S(t), la=(-6,14), ra=(-18-26*u,38+44*u+14*S(t*4)*u),
+                inward=(0,10*u), ll=(-7,10), rl=(2,2), spread=(12,12+14*u))
+def stand(t):    # breathing, shifting weight from foot to foot, looking about
+    w = S(t)
+    return pose(lean=1.2*S(t*3), head=1.5*S(t*3+.2), turn=lerp(t,[(0,0),(.12,0),(.2,28),(.34,28),(.46,0),(.62,0),(.7,-26),(.82,-26),(.92,0),(1,0)]),
+                hipz=3.5*w, side=-2.2*w, hipy=3*w, la=(2*S(t*3),13+3*S(t*3)), ra=(-2*S(t*3),13-3*S(t*3)), ll=(-2,3+7*max(0,w)), rl=(2,3+7*max(0,-w)), splay=(4,4), spread=(11,11))
+def swipe(t):    # short, hard blows from alternating sides
+    a, e, tw, ln = strike(t, [(0,(-70,60,0,8)), (.3,(-128,74,-40,-6)), (.5,(-70,12,38,22)), (.66,(-64,20,34,20)), (1,(-70,60,0,8))])
+    return pose(lean=ln, twist=tw, hipy=tw*.3, turn=-tw*.7, head=4, la=(-52,92), ra=(a,e), inward=(16,8), ll=(-26,28), rl=(20,20), splay=(8,8), spread=(8,14))
+def aim(t):
+    kick = max(0,S(t*2))**14
+    return pose(lean=7-7*kick, twist=-24, turn=20, head=9, tilt=-5, la=(-80+S(t),34), ra=(-84+S(t)-7*kick,8+10*kick), inward=(30,0), hipy=-10, ll=(-24,22), rl=(18,10), splay=(7,7), spread=(-6,8))
 def die(t, back=True):
     k = 1 if not back else -1
     f = lerp(t,[(0,0),(.3,.12),(.85,1),(1,1)])
-    return pose(hip=k*90*f, lean=-k*10*f, head=-k*20*f, la=(-40*f,20), ra=(-70*f,30), ll=(-20*f*(1-f)*4,60*f*(1-f)*4), rl=(8*f,4), spread=(10+45*f,10+55*f))
+    return pose(hip=k*90*f, lean=-k*10*f, head=-k*20*f, turn=25*f, la=(-40*f,20), ra=(-70*f,30), ll=(-20*f*(1-f)*4,60*f*(1-f)*4), rl=(8*f,4), spread=(10+45*f,10+55*f))
 def hit(t):
     f = lerp(t,[(0,0),(.25,1),(1,0)])
-    return pose(lean=-22*f, head=-18*f, twist=16*f, la=(20*f,30*f+10), ra=(35*f,40*f+10), ll=(12*f,10*f), rl=(-8*f,14*f), spread=(10+20*f,10+25*f))
+    return pose(lean=-22*f, head=-18*f, twist=16*f, side=8*f, la=(20*f,30*f+10), ra=(35*f,40*f+10), ll=(12*f,10*f+3), rl=(-8*f,14*f+3), spread=(10+20*f,10+25*f))
+def carry(t):    # a load held out in front, short heavy steps
+    return gait(t, 25, 40, 0, -5, 0, hips=4, give=18, head=6, la=(-38,78), ra=(-38,78), inward=(14,14), spread=(7,7))
 
 # name: (seconds, frames, loop, fn)
 SURVIVOR_CLIPS = {
- 'Idle':   (2.4,12,True, lambda t: pose(lean=1.5*S(t), head=2*S(t), la=(2*S(t),12), ra=(-2*S(t),12), ll=(0,2), rl=(0,2))),
- 'Walk':   (1.0,16,True, lambda t: gait(t,28,42,24,4,18)),
- 'Run':    (0.64,16,True,lambda t: gait(t,48,85,50,16,80)),
- 'Carry':  (1.1,16,True, lambda t: gait(t,24,36,0,-3,0) and pose(lean=-4, la=(-25,80), ra=(-25,80), ll=(-24*S(t),36*max(0,Cs(t))+5), rl=(24*S(t),36*max(0,-Cs(t))+5), spread=(0,0))),
- 'Gather': (1.1,16,True, lambda t: swing(t,-140,-35,-8,28)),
- 'Build':  (0.8,14,True, lambda t: swing(t,-115,-45,8,18,two=False)),
- 'Farm':   (1.6,16,True, lambda t: swing(t,-95,-20,18,52)),
- 'Harvest':(1.8,16,True, lambda t: pose(lean=42+6*S(t), head=10, la=(-55-22*S(t),25), ra=(-55+22*S(t),25), ll=(-62,100), rl=(-20,100), spread=(4,4))),
- 'Work':   (1.0,14,True, lambda t: pose(lean=14, head=16, la=(-45+8*S(t),55+15*S(2*t)), ra=(-45-8*S(t),55-15*S(2*t)), spread=(2,2))),
- 'Eat':    (1.6,16,True, lambda t: pose(head=6-6*max(0,S(t)), la=(-10,20), ra=(lerp(t,[(0,-20),(.45,-55),(.6,-55),(1,-20)]), lerp(t,[(0,60),(.45,135),(.6,135),(1,60)])), spread=(8,-6))),
- 'Rest':   (3.0,10,True, lambda t: pose(hip=-90, lean=1.5*S(t), la=(0,8), ra=(0,8), spread=(16,16), ll=(0,3), rl=(-6,12))),
- 'Aim':    (2.0,10,True, lambda t: pose(twist=-12, head=4, la=(-78+S(t),38), ra=(-86+S(t),6), ll=(-16,14), rl=(14,6), spread=(-16,8))),
- 'Fight':  (0.7,14,True, lambda t: swing(t,-150,-45,-12,22,two=False,stance=20)),
+ 'Idle':   (7.0,56,True, stand),
+ 'Walk':   (1.0,24,True, lambda t: gait(t,29,52,26,5,15)),
+ 'Run':    (0.64,20,True,lambda t: gait(t,46,104,48,18,72,hips=9,give=26)),
+ 'Carry':  (1.1,22,True, carry),
+ 'Gather': (1.3,26,True, chop),
+ 'Mine':   (1.4,26,True, mine),
+ 'Build':  (0.9,20,True, hammer),
+ 'Farm':   (1.6,26,True, hoe),
+ 'Harvest':(2.0,26,True, harvest),
+ 'Work':   (1.6,24,True, work),
+ 'Cook':   (1.8,24,True, cook),
+ 'Read':   (4.0,32,True, read),
+ 'Tend':   (1.8,22,True, tend),
+ 'Draw':   (1.5,22,True, pump),
+ 'Douse':  (1.2,20,True, throw),
+ 'Fish':   (5.0,36,True, fish),
+ 'Talk':   (4.0,40,True, talk),
+ 'Eat':    (1.6,20,True, lambda t: pose(head=8-8*max(0,S(t)), tilt=3*S(t*2), la=(-26,74), inward=(16,lerp(t,[(0,8),(.45,30),(.6,30),(1,8)])), ra=(lerp(t,[(0,-24),(.45,-56),(.6,-56),(1,-24)]), lerp(t,[(0,64),(.45,136),(.6,136),(1,64)])), ll=(0,2), rl=(-3,6), spread=(6,0))),
+ 'Rest':   (3.6,14,True, lambda t: pose(hip=-90, lean=2*S(t), turn=14, la=(0,8+4*S(t)), ra=(-14,48), inward=(0,24), spread=(20,12), ll=(0,3), rl=(-24,44))),
+ 'Aim':    (2.0,24,True, aim),
+ 'Fight':  (0.75,18,True, swipe),
  'Hit':    (0.45,10,False, hit),
  'Die':    (1.2,16,False, die),
 }
-def zreach(t, lean, sway, elbow=18): return dict(lean=lean, head=-lean*.5, la=(-72+sway*S(t),elbow), ra=(-64-sway*S(t),elbow+8), spread=(2,6))
+def zarms(t, lean, sway, elbow=18): return dict(lean=lean, head=-lean*.5, la=(-72+sway*S(t),elbow), ra=(-60-sway*S(t),elbow+12), spread=(2,6))
 ZOMBIE_CLIPS = {
- 'Idle':   (3.0,14,True, lambda t: pose(lean=14+3*S(t), head=10*S(t), twist=5*S(t), la=(-8,14), ra=(-14,22), ll=(-4,8), rl=(4,6))),
- 'Wander': (2.0,18,True, lambda t: pose(lean=16, head=12*S(t/1), twist=7*S(t), hipz=4*S(t), la=(-12+8*S(t),16), ra=(-6-8*S(t),10), ll=(-16*S(t),22*max(0,Cs(t))+4), rl=(16*S(t),14*max(0,-Cs(t))+4))),
- 'Walk':   (1.4,18,True, lambda t: pose(hipz=5*S(t), twist=8*S(t), **zreach(t,18,7), ll=(-24*S(t),34*max(0,Cs(t))+6), rl=(18*S(t),18*max(0,-Cs(t))+10))),
- 'Run':    (0.7,16,True, lambda t: gait(t,46,78,55,26,45,head=-14)),
- 'Chase':  (0.8,16,True, lambda t: pose(hipz=4*S(t), **zreach(t,30,16,30), ll=(-42*S(t),70*max(0,Cs(t))+8), rl=(42*S(t),70*max(0,-Cs(t))+8))),
- 'Attack': (0.9,16,True, lambda t: pose(lean=lerp(t,[(0,10),(.45,-6),(.65,34),(1,10)]), head=lerp(t,[(0,0),(.45,-10),(.65,12),(1,0)]), la=(lerp(t,[(0,-70),(.45,-135),(.65,-40),(1,-70)]),25), ra=(lerp(t,[(0,-70),(.5,-140),(.7,-40),(1,-70)]),25), ll=(-18,18), rl=(16,8), spread=(12,12))),
+ 'Idle':   (4.0,32,True, lambda t: pose(lean=15+4*S(t), head=12*S(t), tilt=18*S(t)+10*max(0,S(t*3))**6, turn=22*S(t*2)*max(0,S(t)), twist=7*S(t), hipz=4*S(t), la=(-6,14+6*S(t*2)), ra=(-16,26), ll=(-6,10), rl=(5,8), spread=(12,8))),
+ 'Wander': (2.2,30,True, lambda t: pose(lean=17+3*S(t*2), head=10*S(t), tilt=14*S(t), twist=9*S(t), hipz=6*S(t), side=4*S(t), la=(-10+10*S(t),18), ra=(-4-10*S(t),9), ll=step(t,16,26,8), rl=step((t+.5)%1,13,14,14))),
+ 'Walk':   (1.4,28,True, lambda t: pose(hipz=6*S(t), twist=10*S(t), hipy=-6*S(t), side=5*S(t), tilt=12*S(t+.2), **zarms(t,18,8), ll=step(t,25,40,14), rl=step((t+.5)%1,19,20,18))),
+ 'Limp':   (1.6,28,True, lambda t: pose(lean=20+7*max(0,S(t)), head=-12, tilt=-16+6*S(t), side=-9-7*S(t), hipz=-4-6*S(t), twist=8*S(t), la=(-70+10*S(t),22), ra=(6-8*S(t),12), ll=step(t,26,46,10), rl=(5+11*S(t),5+4*max(0,Cs(t))), spread=(4,12), splay=(2,8))),
+ 'Lurch':  (1.5,30,True, lambda t: pose(lean=30+10*S(t*2), head=-24-8*S(t*2), tilt=8*S(t), side=10*S(t), hipz=8*S(t), twist=14*S(t), la=(-20+34*S(t),10), ra=(-20-34*S(t),10), ll=step(t,27,36,22), rl=step((t+.5)%1,27,36,22), splay=(7,7), spread=(20,20))),
+ 'Stomp':  (1.8,30,True, lambda t: pose(lean=9+3*S(t*2), head=8, hipz=9*S(t), side=-7*S(t), twist=11*S(t), la=(16*S(t)-6,26), ra=(-16*S(t)-6,26), ll=step(t,24,52,24), rl=step((t+.5)%1,24,52,24), splay=(11,11), spread=(34,34))),
+ 'Prowl':  (1.2,26,True, lambda t: gait(t,34,58,14,38,44,hips=11,give=22,head=-34,la=(-30+24*S(t),46), ra=(-30-24*S(t),46), tilt=8*S(t), spread=(20,20), splay=(8,8))),
+ 'Run':    (0.7,20,True, lambda t: gait(t,46,96,58,28,46,hips=11,give=26,head=-18, side=6*S(t))),
+ 'Chase':  (0.8,22,True, lambda t: pose(hipz=6*S(t), twist=12*S(t), tilt=10*S(t*2), **zarms(t,32,20,26), ll=step(t,42,88,24), rl=step((t+.5)%1,42,88,24))),
+ 'Attack': (0.95,22,True, lambda t: pose(lean=lerp(t,[(0,10),(.42,-10),(.62,40),(1,10)]), head=lerp(t,[(0,0),(.42,-22),(.62,16),(1,0)]), tilt=10*S(t), twist=lerp(t,[(0,0),(.42,-14),(.62,16),(1,0)]),
+                  la=(lerp(t,[(0,-70),(.42,-140),(.62,-38),(1,-70)]),lerp(t,[(0,30),(.42,56),(.62,12),(1,30)])), ra=(lerp(t,[(0,-66),(.48,-146),(.68,-36),(1,-66)]),lerp(t,[(0,34),(.48,58),(.68,10),(1,34)])),
+                  ll=(-24,26), rl=(20,14), splay=(8,8), spread=(16,16), inward=(10,10))),
+ 'Scream': (2.4,30,True, lambda t: pose(lean=lerp(t,[(0,18),(.3,-20),(.75,-18),(1,18)]), head=lerp(t,[(0,0),(.3,-36),(.75,-34),(1,0)])+5*S(t*11)*(.25<t<.8), tilt=4*S(t*7), la=(lerp(t,[(0,-10),(.3,28),(.75,28),(1,-10)]),14), ra=(lerp(t,[(0,-10),(.3,28),(.75,28),(1,-10)]),14), spread=(40,40), ll=(-14,18), rl=(12,10), splay=(10,10))),
  'Hit':    (0.45,10,False, hit),
  'Fall':   (1.0,14,False, lambda t: die(t,False)),
- 'Crawl':  (1.6,18,True, lambda t: pose(hip=82, lean=-8, head=-55, la=(-150+28*S(t),20+40*max(0,Cs(t))), ra=(-150-28*S(t),20+40*max(0,-Cs(t))), ll=(5*S(t),14), rl=(-5*S(t),22), spread=(20,20))),
+ 'Crawl':  (1.8,28,True, lambda t: pose(hip=82, lean=-8+4*S(t*2), head=-55, twist=12*S(t), side=8*S(t), la=(-150+30*S(t),20+46*max(0,Cs(t))), ra=(-150-30*S(t),20+46*max(0,-Cs(t))), ll=(6*S(t),14), rl=(-6*S(t),26), spread=(22,22))),
  'Die':    (1.2,16,False, die),
 }
 

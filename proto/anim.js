@@ -85,5 +85,62 @@ function pose(kind, clipName, time, mod) {
   last = world;
   return out;
 }
-window.Anim = { pose, bones, joints: () => last.map(w => w[1]), duration: (kind, clip) => clips[kind[0]][clip].dur };
+/* ---------- animals ---------- */
+const lift = Math.sin, TAU = 6.2832;
+/* legs: [upper bone, lower bone, front?, left?]; offsets say when in the stride each foot leaves the ground */
+const LEGS = [[3, 4, true, true], [5, 6, true, false], [7, 8, false, true], [9, 10, false, false]];
+const GAITS = { walk: [.25, .75, 0, .5], trot: [0, .5, .5, 0], gallop: [.05, .15, .55, .65], hop: [.5, .52, 0, .02] };
+const rx = a => [1, 0, 0, 0, Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a)];
+const ry = a => [Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a)];
+const rz = a => [Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+const mm = (A, B) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => { const r = (k / 3) | 0, c = k % 3; return A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]; });
+const I = rx(0);
+/* a: { phase (strides walked), move 0..1, gait, graze 0..1, attack 0..1, look, t (seconds), id } */
+function beast(rig, a) {
+  const R = rig.bones.map(() => I), t = a.t + a.id * 1.7, m = a.move || 0, p = a.phase || 0;
+  let bob = 0, pitch = 0, fore = 0;
+  if (rig.kind === 'bird') {
+    const peck = (a.graze || 0) * Math.max(0, lift(t * 7)), fly = a.fly || 0;
+    R[0] = rx(peck * .45 + fly * -.1);
+    R[1] = mm(ry((a.look || 0) * (1 - peck) + lift(t * 1.3) * .25 * (1 - m)), rx(peck * .7 + lift(p * TAU * 2) * .22 * m));
+    R[2] = ry(lift(t * 2.1) * .12);
+    R[3] = rx(fly ? .9 : -lift(p * TAU) * .7 * m); R[4] = rx(fly ? .9 : lift(p * TAU) * .7 * m);
+    const flap = fly ? lift(t * 14) * 1.1 - .2 : Math.max(0, lift(t * .9) - .93) * 9 * lift(t * 30);
+    R[5] = rz(flap); R[6] = rz(-flap);
+    bob = Math.abs(lift(p * TAU)) * .025 * m;
+  } else {
+    const hop = a.gait === 'hop', run = a.gait === 'gallop' || hop, off = GAITS[a.gait] || GAITS.walk;
+    const reachF = hop ? .8 : run ? .75 : a.gait === 'trot' ? .55 : .42;
+    for (let k = 0; k < 4; k++) {
+      const [u, l, front] = LEGS[k], c = (p + off[k]) * TAU;
+      const swing = -lift(c) * reachF * m, curl = Math.max(0, Math.cos(c)) * (run ? 1.25 : .9) * m;
+      R[u] = rx(swing - (front ? curl * .25 : -curl * .2));
+      R[l] = rx(front ? curl : curl * .8);
+      if (!m) { const shift = Math.max(0, lift(t * .5 + k * 1.9) - .9) * 2; R[u] = rx(-shift * .3); R[l] = rx(shift * .8); }
+    }
+    bob = hop ? Math.max(0, lift(p * TAU)) * .2 * m : (run ? Math.max(0, lift(p * TAU)) * .09 : Math.abs(lift(p * TAU * 2)) * .014) * m;
+    pitch = run ? Math.cos(p * TAU) * (hop ? .26 : .1) * m : 0;
+    const graze = a.graze || 0, bite = a.attack || 0;
+    fore = graze * (1.15 + lift(t * 6) * .07) + bite * (-.35 + Math.max(0, lift(t * 9)) * .7);
+    R[1] = mm(ry((a.look || 0) * (1 - graze) + lift(t * .7) * .22 * (1 - m) * (1 - graze)), rx(fore + lift(p * TAU * 2) * .05 * m + lift(t * 2) * .025));
+    R[2] = mm(ry(lift(t * (a.wag || 2)) * (a.wag ? .5 : .22)), rx(run ? .35 * m : lift(t * 1.6) * .08));
+  }
+  const world = [], out = new Float32Array(17 * 16);
+  for (let i = 0; i < rig.bones.length; i++) {
+    const [parent, x, y, z] = rig.bones[i];
+    if (parent < 0) world.push([i === 0 && rig.kind !== 'bird' ? rx(pitch) : R[0], [x, y + bob, z]]);
+    else {
+      const [P, Q] = world[parent], [, px, py, pz] = rig.bones[parent], v = [x - px, y - py, z - pz];
+      world.push([mm(P, R[i]), [0, 1, 2].map(r => P[r * 3] * v[0] + P[r * 3 + 1] * v[1] + P[r * 3 + 2] * v[2] + Q[r])]);
+    }
+    const [M, T] = world[i], o = i * 16;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) out[o + c * 4 + r] = M[r * 3 + c];
+      out[o + 12 + r] = T[r] - (M[r * 3] * x + M[r * 3 + 1] * y + M[r * 3 + 2] * z);
+    }
+    out[o + 15] = 1;
+  }
+  return out;
+}
+window.Anim = { beast, pose, bones, joints: () => last.map(w => w[1]), duration: (kind, clip) => clips[kind[0]][clip].dur };
 })();

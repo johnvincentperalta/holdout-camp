@@ -25,6 +25,7 @@ A low-poly zombie colony builder, aimed at Android and iOS. Today it is a **brow
 5. Free building on a half-metre grid, repeat-pattern placing, simulated movement (planted feet, springs, ragdolls), portrait layout.
 6. 100 camp-life features (`docs/camp-life.md`).
 7. Publishing to GitHub Pages and this handover.
+8. Looks, movement and interface pass: baked ambient occlusion and edge smoothing, new lighting, rigged animals (`source/animals.py`), new character clips, compact icon interface that also works held upright.
 
 ## 4. Build, test, publish
     pip install -r requirements.txt && python -m playwright install chromium
@@ -58,6 +59,7 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 | `source/lowpoly.py` | Mesh tools, palette, GLB writer, preview renderer |
 | `source/environment.py`, `basebuilding.py`, `survival.py`, `extras.py`, `realism.py`, `camplife.py` | Model generators |
 | `source/characters.py` | 17-bone skeleton, characters, clips, tools |
+| `source/animals.py` | Animals as rigged parts; `Anim.beast` in `anim.js` moves them |
 
 ## 6. How the pieces fit
 - `sim.js` defines `Game`; the other rule files each export `install(S)` and extend it by wrapping methods. Order matters: life, camp, mapgen, flock, extra.
@@ -65,6 +67,9 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 - The map is 40 x 40 tiles of 2 m. Positions and pathfinding use a fine grid of 0.5 m (160 x 160). Building `i, j` may be any quarter tile; `w, d` are in tiles. Trees, rocks and similar occupy 1 m.
 - Saves are version 4 (versions 2 and 3 still load), kept in the browser's local storage.
 - Characters: facing +Z, yaw is `atan2(dx, dz)`, one bone per vertex.
+- Packed models are 23 bytes a triangle, the last three being baked occlusion per corner (`occlusion` in `proto/build.py`). `view.js` rounds off soft edges at load.
+- Which clip plays is chosen in `clipFor` and `zombieClip` in `app.js`. A clip that covers ground also needs a `STRIDE` entry or its feet slide.
+- Animal legs exist only in the game. Their exported GLBs are still static meshes.
 
 **Adding a building:** define it (`add(...)` in `extra.js`), model it with `@asset` in `source/camplife.py`, map it in `MODEL` in `app.js` (name it literally, or it is not packed), give it an effect and a check in `test_extra.js`. A new model file must be imported in both `proto/build.py` and `source/build.py`.
 
@@ -78,12 +83,12 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 - Survivor traits come from the map seed and person id, not the random stream, so seeded runs stay repeatable.
 
 ## 8. Where it stands
-- All checks passed on GitHub for commit `e62d9e2` (100 camp-life features).
 - Balance, 30 games of 15 days: a player who does nothing loses the camp in 73% of games (was 37%); a defending player in 3%. The camp-life features do not change the idle figure; the free-building update does. The cause within it is not known.
 - Never tried by us on a real phone; frame rate on real hardware is unmeasured.
+- On the software GPU used for tests the looks pass costs about 10% more time per frame and about half a second more to load.
 
 ## 9. Not done
-Sound, tutorial, balance tuning with real players, engine import (GLBs are not run through the Khronos validator or imported into Unity or Godot), native Android and iOS builds. Small items: the next-placement outline does not skip past a blocked spot; in portrait the Menu button takes a whole row.
+Sound, tutorial, balance tuning with real players, engine import (GLBs are not run through the Khronos validator or imported into Unity or Godot), native Android and iOS builds. Small items: the next-placement outline does not skip past a blocked spot; the browser test does not cover the upright layout.
 
 ## 10. Suggested next steps
 1. Try it on a real phone and fix what stutters or is hard to tap.

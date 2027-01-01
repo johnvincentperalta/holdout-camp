@@ -159,7 +159,7 @@ function birds(view, clock) {
   if (!flock) return;
   const yaw = Math.atan2(flock.vx, flock.vz);
   for (let i = 0; i < 7; i++) { const side = i % 2 ? 1 : -1, rank = Math.ceil(i / 2);
-    view.draw('SM_Crow_A', flock.x - rank * .9, 7.5 + Math.sin(clock * 3 + i) * .2, flock.z + side * rank * .8, yaw, { scale: 1.6, sy: 1 + Math.sin(clock * 14 + i * 2) * .5 }); }
+    view.draw('SM_Crow_A', flock.x - rank * .9, 7.5 + Math.sin(clock * 3 + i) * .2, flock.z + side * rank * .8, yaw, { scale: 1.6, bones: window.Anim.beast(window.BEASTS.SM_Crow_A, { fly: 1, t: clock, id: i }) }); }
 }
 function particles(view) {
   for (const p of bits) view.draw('bit', p.x, p.y, p.z, p.x * 3, { scale: p.s, alpha: p.a * Math.min(1, p.life / p.max * 2), tint: p.color, glow: p.glow });
@@ -195,16 +195,16 @@ function bolt(ctx, w, h, t) {
   ctx.stroke();
 }
 /* ---------- minimap ---------- */
-const mapBox = (w, h) => { const s = Math.min(104, h * .27), tall = h > w; return { x: w - s - 8, y: h - s - (tall ? 112 : 62), s }; };
+const mapBox = (w, h) => { const tall = h > w, s = Math.min(92, (tall ? w : h) * .23); return { x: w - s - 8, y: h - s - (tall ? 64 : 50), s }; };
 function minimap(ctx, view, G, w, h) {
   const { x, y, s } = mapBox(w, h), k = s / (N * CELL), at = (px, pz) => [x + (px + N) * k, y + (pz + N) * k], dot = (e, c, r) => { const [a, b] = at(e.x, e.z); ctx.fillStyle = c; ctx.fillRect(a - r / 2, b - r / 2, r, r); };
-  ctx.fillStyle = 'rgba(24,32,26,.85)'; ctx.fillRect(x, y, s, s);
+  ctx.save(); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, s, s, 8) : ctx.rect(x, y, s, s); ctx.clip(); ctx.fillStyle = 'rgba(19,27,23,.82)'; ctx.fillRect(x, y, s, s);
   for (const n of G.nodes) dot(n, n.type === 'tree' ? '#3f6b2c' : n.type === 'water' ? '#2f86c9' : n.type === 'nest' ? '#e0533d' : n.type === 'ruin' ? '#a78b6a' : '#77756f', n.type === 'nest' ? 6 : n.type === 'ruin' ? 5 : 2);
   for (const b of G.buildings) dot(b, DEFS[b.type].wall ? '#c9a063' : '#f1eee4', Math.max(2, b.w * 2.4));
   for (const u of G.units) if (!u.inside) dot(u, '#8fd047', 3);
   for (const z of G.zombies) dot(z, '#ff5a45', 3);
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip();
-  const [a, b] = at(view.cam.x, view.cam.z), v = view.cam.zoom * k; ctx.strokeStyle = '#eeb018'; ctx.lineWidth = 1.5; ctx.strokeRect(a - v * 1.4, b - v, v * 2.8, v * 2); ctx.restore(); ctx.strokeRect(x, y, s, s);
+  const [a, b] = at(view.cam.x, view.cam.z), v = view.cam.zoom * k; ctx.strokeStyle = '#eeb018'; ctx.lineWidth = 1.5; ctx.strokeRect(a - v * 1.4, b - v, v * 2.8, v * 2); ctx.restore(); ctx.restore();
 }
 function mapTap(px, py, w, h) {
   const { x, y, s } = mapBox(w, h);
