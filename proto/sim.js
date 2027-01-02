@@ -1,7 +1,7 @@
 /* Colony simulation. No DOM or graphics here, so it runs headless and can be ported to an engine. */
 (function (root) {
 'use strict';
-const N = 40, CELL = 2, DAY = 180, NIGHT_AT = 0.64, SIEGE_EVERY = 5;
+const N = 80, CELL = 2, EDGE = 39.5, DAY = 180, NIGHT_AT = 0.64, SIEGE_EVERY = 5;
 const RES = ['wood', 'stone', 'metal', 'parts', 'food', 'meals', 'water', 'fuel', 'meds'];
 const JOBS = ['builder', 'gatherer', 'farmer', 'hunter', 'guard', 'soldier', 'engineer', 'medic', 'worker'];
 const B = (name, cat, w, d, cost, work, hp, more) => Object.assign({ name, cat, w, d, cost, work, hp }, more);
@@ -112,44 +112,17 @@ class Game {
     if (i < 0 || j < 0 || i + w > N || j + d > N) return null;
     for (let y = j; y < j + d; y++) for (let x = i; x < i + w; x++) if (this.tile(x, y)) return null;
     const n = Object.assign({ id: this.nextId++, kind: 'node', type, i, j, w, d, amount: 1, max: 1, regrow: 0, yaw: this.rand() * 6.28, variant: Math.floor(this.rand() * 4) }, center(i, j, w, d), more);
-    if (SMALL[type] && w === 1 && d === 1) {
+    if (type === 'tree') {
+      const fx = i * F + 1 + Math.floor(jitter(i, j, 1) * 2), fz = j * F + 1 + Math.floor(jitter(i, j, 2) * 2);
+      n.fp = [fx, fz, 1, 1]; n.x = (fx + .5) * FINE - N; n.z = (fz + .5) * FINE - N;
+    } else if (SMALL[type] && w === 1 && d === 1) {
       const dx = Math.floor(jitter(i, j, 1) * 3) - 1, dz = Math.floor(jitter(i, j, 2) * 3) - 1;
       n.fp = [i * F + 1 + dx, j * F + 1 + dz, 2, 2];
       n.x += dx * FINE + (jitter(i, j, 3) - .5) * .5; n.z += dz * FINE + (jitter(i, j, 4) - .5) * .5;
     }
     this.nodes.push(n); for (const c of this.cells(n)) this.grid[c] = n;
+    if (type === 'nest') this._nests = null;
     return n;
-  }
-  setup() {
-    this.stores = this.add('stores', 19, 19, 0, true);
-    this.add('campfire', 21, 20, 0, true);
-    this.add('tent', 16, 17, 0, true);
-    this.add('tent', 22, 16, 0, true);
-    for (const i of [17, 18, 19]) this.add('farm', i, 22, 0, true);
-    for (const [type, i, j] of [['house', 4, 5], ['factory', 32, 7], ['bunker', 29, 31]]) {
-      const loot = { house: { wood: 40, meds: 10, fuel: 6 }, factory: { metal: 90, fuel: 30 }, bunker: { metal: 50, meds: 8, parts: 6 } }[type];
-      this.addNode('ruin', i, j, 3, 3, { ruin: type, loot, amount: 1 });
-    }
-    for (const [i, j] of [[8, 8], [30, 10], [27, 33]]) this.addNode('nest', i, j, 2, 2, { hp: 260, maxHp: 260, spawn: 20 + this.rand() * 30 });
-    const scatter = (type, count, amount, min, cx, cz, spread) => {
-      for (let k = 0, tries = 0; k < count && tries < 6000; tries++) {
-        const i = cx === undefined ? Math.floor(this.rand() * N) : Math.round(cx + (this.rand() - .5) * spread);
-        const j = cz === undefined ? Math.floor(this.rand() * N) : Math.round(cz + (this.rand() - .5) * spread);
-        if (Math.hypot(i - 19.5, j - 19.5) < min) continue;
-        if (this.addNode(type, i, j, 1, 1, { amount, max: amount })) k++;
-      }
-    };
-    scatter('water', 12, 0, 8, 27, 26, 4);
-    scatter('scrap', 4, 14, 6, 13, 24, 8);
-    scatter('scrap', 8, 14, 9);
-    scatter('tree', 35, 12, 6, 10, 14, 12);
-    scatter('tree', 35, 12, 6, 29, 13, 12);
-    scatter('tree', 80, 12, 8);
-    scatter('rock', 14, 16, 6, 11, 27, 9);
-    scatter('rock', 20, 16, 8);
-    scatter('berry', 22, 6, 6);
-    for (let k = 0; k < 5; k++) this.spawnDeer();
-    for (const job of ['builder', 'builder', 'gatherer', 'farmer', 'guard', 'worker']) this.spawnUnit(job);
   }
   /* pull a new position flush against whatever is nearly touching, so walls close without fiddling */
   snap(type, i, j, rot, ignore) {
@@ -177,11 +150,12 @@ class Game {
   /* whatever stands anywhere in the 2 m tile (i, j), or at a point on the ground */
   tile(i, j) { for (let y = j * F; y < (j + 1) * F; y++) for (let x = i * F; x < (i + 1) * F; x++) { const e = this.grid[y * M + x]; if (e) return e; } return null; }
   at(x, z) { const [i, j] = fineOf(x, z); return this.grid[j * M + i]; }
-  claim() { return this.tech.territory3 ? 20 : this.tech.territory2 ? 14 : 10; }
+  claim() { return this.tech.territory3 ? N / 2 : this.tech.territory2 ? 14 : 10; }
   locked(type) { const t = DEFS[type].tech; return t && !this.tech[t] ? t : null; }
   placeError(type, i, j, rot, ignore) {
     const def = DEFS[type], w = rot % 2 ? def.d : def.w, d = rot % 2 ? def.w : def.d, r = this.claim();
-    if (i < 20 - r || j < 20 - r || i + w > 20 + r || j + d > 20 + r) return 'That is outside your claim. Research a wider claim to build there.';
+    const m = N / 2;
+    if (i < m - r || j < m - r || i + w > m + r || j + d > m + r) return 'That is outside your claim. Research a wider claim to build there.';
     for (const c of this.cells({ i, j, w, d })) { const e = this.grid[c]; if (e && e !== ignore && !(e.stump || e.sapling || e.soft)) return 'That spot is taken. Move the outline to open ground.'; }
     return null;
   }
@@ -215,6 +189,7 @@ class Game {
     list.splice(list.indexOf(e), 1);
     for (const c of this.cells(e)) if (this.grid[c] === e) this.grid[c] = null;
     e.gone = true;
+    if (e.type === 'nest') this._nests = null;
   }
   /* What demolishing or cancelling would hand back. */
   refundOf(b) {
@@ -289,7 +264,8 @@ class Game {
   spawnDeer() {
     for (let k = 0; k < 50; k++) {
       const i = Math.floor(this.rand() * N), j = Math.floor(this.rand() * N);
-      if (this.tile(i, j) || Math.hypot(i - 19.5, j - 19.5) < 11) continue;
+      const far = Math.hypot(i - (N - 1) / 2, j - (N - 1) / 2);
+      if (this.tile(i, j) && this.tile(i, j).type !== 'tree' || far < 11 || far > 24 && k < 40) continue;
       const p = center(i, j);
       this.deer.push({ id: this.nextId++, kind: 'deer', x: p.x, z: p.z, yaw: 0, hp: 20, to: null, wait: this.rand() * 4 });
       return;
@@ -423,7 +399,7 @@ class Game {
     const node = this.nearest(this.nodes, u, ok);
     return node ? { type: 'gather', target: node, res: want, timer: 0 } : null;
   }
-  guarded(n) { return n.type !== 'nest' && this.nodes.some(o => o.type === 'nest' && dist(o, n) < 9); }
+  guarded(n) { return n.type !== 'nest' && (this._nests || (this._nests = this.nodes.filter(o => o.type === 'nest'))).some(o => dist(o, n) < 9); }
   wanted() {
     const cap = this.cap(), need = { wood: 0, stone: 0, metal: 0 };
     for (const b of this.buildings) if (this.isSite(b)) for (const r in need) need[r] += Math.max(0, this.need(b, r));
@@ -821,7 +797,7 @@ class Game {
     this.zombies.push(q); return q;
   }
   spawnEdge(side) {
-    const along = (this.rand() - .5) * 44, e = N - .5;
+    const along = (this.rand() - .5) * 44, e = EDGE;
     const [x, z] = side === 0 ? [along, -e] : side === 1 ? [e, along] : side === 2 ? [along, e] : [-e, along];
     this.addZombie(this.zombieType(), x, z);
   }
@@ -1042,8 +1018,8 @@ class Game {
   save() {
     const strip = (o, ...keys) => { const c = Object.assign({}, o); for (const k of keys) delete c[k]; return c; };
     const unit = u => Object.assign(strip(u, 'task', 'path', 'tower', 'pathFor', 'mark'), { task: null, path: null, tower: null, inside: false });
-    const data = { v: 4 };
-    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed', 'orders', 'event']) data[k] = this[k];
+    const data = { v: 5 };
+    for (const k of ['seed', 'nextId', 'res', 'time', 'day', 'night', 'toSpawn', 'spawnTimer', 'sides', 'tech', 'research', 'focus', 'over', 'won', 'kills', 'built', 'lost', 'history', 'power', 'weather', 'noise', 'paths', 'graves', 'bodies', 'trader', 'autoClear', 'born', 'log', 'cover', 'rationing', 'autoJobs', 'stranger', 'crows', 'dogs', 'rubble', 'rung', 'road', 'mapSeed', 'streets', 'forest', 'orders', 'event']) data[k] = this[k];
     data.buildings = this.buildings.map(b => Object.assign(strip(b, 'avoid', 'open'), { incoming: {} }));
     data.nodes = this.nodes.map(n => strip(n, 'avoid'));
     data.units = this.units.map(unit);
@@ -1055,8 +1031,9 @@ class Game {
   }
   restore(json) {
     const d = typeof json === 'string' ? JSON.parse(json) : json;
-    if (![2, 3, 4].includes(d.v)) throw new Error('unknown save version');
-    if (d.v < 4) d.paths = {};
+    // versions 2 to 4 were made on the old 40-tile map
+    if ([2, 3, 4].includes(d.v)) throw new Error('save from the old, smaller map');
+    if (d.v !== 5) throw new Error('unknown save version');
     const order = d.order; delete d.order;
     Object.assign(this, d);
     for (const z of this.zombies) z.path = null;
@@ -1067,6 +1044,6 @@ class Game {
   }
 }
 
-const api = { F, M, FINE, fineOf, fineAt, snapQ, Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
+const api = { EDGE, F, M, FINE, fineOf, fineAt, snapQ, Game, DEFS, TECH, JOBS, RES, ZOMBIES, EXPEDITIONS, FEMALE, N, CELL, DAY, NIGHT_AT, SIEGE_EVERY, center, cellOf };
 if (typeof module !== 'undefined') { module.exports = api; require('./life.js')(api); require('./camp.js')(api); require('./mapgen.js')(api); require('./flock.js')(api); require('./extra.js')(api); } else root.Sim = api;
 })(this);

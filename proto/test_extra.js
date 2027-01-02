@@ -5,7 +5,7 @@ const { Game, DEFS, TECH, TRAITS, EVENTS, ORDERS, ZOMBIES, DAY } = S;
 let checks = 0;
 const ok = (cond, what) => { assert(cond, what); checks++; };
 const camp = () => { const g = new Game(5); for (const u of g.units) u.traits = []; Object.assign(g.res, { wood: 100, stone: 100, metal: 100, parts: 20, fuel: 20, food: 100, meals: 40, water: 60, meds: 10 }); g.weather = 'clear'; return g; };
-const put = (g, type) => { for (let j = 6; j < 34; j++) for (let i = 6; i < 34; i++) if (g.canPlace(type, i, j, 0)) return g.add(type, i, j, 0, true); throw new Error('no room for ' + type); };
+const put = (g, type) => { for (let j = 26; j < 54; j++) for (let i = 26; i < 54; i++) if (g.canPlace(type, i, j, 0)) return g.add(type, i, j, 0, true); throw new Error('no room for ' + type); };
 const dawn = g => { g.day = 9; g.rand = () => .99; const before = Object.assign({}, g.res); g.lifeDawn(); return before; };
 const rateOf = (g, type, res) => { const u = g.units[0]; u.task = { type, res }; u.morale = 70; return g.rate(u); };
 const drain = (g, key, traits) => { const u = g.units[0]; u.traits = traits || []; u.task = null; u[key] = 80; u.seenHp = u.hp; g.updateUnit(u, 1); return 80 - u[key]; };

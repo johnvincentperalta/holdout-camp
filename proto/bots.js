@@ -8,18 +8,18 @@ const idle = () => () => {};
 
 /* a sensible player: walls, towers, well, kitchen, research, turrets */
 function defender(g) {
-  put(g, 'well', 24, 19); put(g, 'kitchen', 24, 21); put(g, 'tower', 20, 24); put(g, 'lab', 15, 22); put(g, 'cabin', 23, 23);
-  for (let i = 13; i < 28; i++) { if (i !== 19 && i !== 20) put(g, 'wall', i, 27); put(g, 'wall', i, 13); }
-  for (let j = 14; j < 27; j++) { g.place('wall', 13, j, 1); g.place('wall', 27, j, 1); }
-  g.place('gate', 19, 27, 0);
+  put(g, 'well', 44, 39); put(g, 'kitchen', 44, 41); put(g, 'tower', 40, 44); put(g, 'lab', 35, 42); put(g, 'cabin', 43, 43);
+  for (let i = 33; i < 48; i++) { if (i !== 39 && i !== 40) put(g, 'wall', i, 47); put(g, 'wall', i, 33); }
+  for (let j = 34; j < 47; j++) { g.place('wall', 33, j, 1); g.place('wall', 47, j, 1); }
+  g.place('gate', 39, 47, 0);
   let stage = 0;
   const order = ['stonework', 'electricity', 'metalwork', 'rifles', 'turrets', 'medicine'];
   return q => {
     const next = order.find(t => !q.tech[t]); if (next) q.startResearch(next);
     // replace lost beds
-    if (q.beds() < q.units.length && !q.buildings.some(b => !b.done && b.type === 'tent')) put(q, 'tent', 16, 16);
-    if (q.day >= 2 && stage === 0) { stage = 1; put(q, 'tower', 20, 14); put(q, 'workshop', 15, 20); put(q, 'tent', 16, 14); }
-    if (q.day >= 4 && stage === 1) { stage = 2; put(q, 'tower', 14, 20); put(q, 'tower', 25, 17); put(q, 'farm', 20, 22); put(q, 'farm', 21, 22); const u = q.units.find(u => u.job === 'worker' || u.job === 'builder'); if (u) q.setJob(u, 'guard'); }
+    if (q.beds() < q.units.length && !q.buildings.some(b => !b.done && b.type === 'tent')) put(q, 'tent', 36, 36);
+    if (q.day >= 2 && stage === 0) { stage = 1; put(q, 'tower', 40, 34); put(q, 'workshop', 35, 40); put(q, 'tent', 36, 34); }
+    if (q.day >= 4 && stage === 1) { stage = 2; put(q, 'tower', 34, 40); put(q, 'tower', 45, 37); put(q, 'farm', 40, 42); put(q, 'farm', 41, 42); const u = q.units.find(u => u.job === 'worker' || u.job === 'builder'); if (u) q.setJob(u, 'guard'); }
   };
 }
 module.exports = { put, idle, defender, STRATEGIES: { idle, defender } };

@@ -107,7 +107,8 @@ class View {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.uniform1i(this.main.atlas, 0);
     this.cascades = new Float32Array(48); this.radius = [0, 0, 0]; this.centres = [];
     this.meshes = {};
-    for (const name in packed.models) this.meshes[name] = this.unpack(packed.models[name], packed.colors);
+    for (const name in packed.models) this.meshes[name] = this.unpack(packed.models[name], packed.colors, /Tree_/.test(name));
+    
     this.meshes.disc = this.flat([0.09, 0.14, 0.08], 14, 1);
     this.meshes.pad = this.quad([1, 1, 1]);
     this.meshes.bit = this.cube();
@@ -120,7 +121,7 @@ class View {
   }
   buffer(data) { const gl = this.gl, b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; }
   /* soft: { angle, blend } rounds off edges gentler than angle degrees, keeping a little of the facets */
-  mesh(pos, col, joints, soft) {
+  mesh(pos, col, joints, soft, keep) {
     const nor = new Float32Array(pos.length);
     let reach = 0, high = 0;
     for (let i = 0; i < pos.length; i += 3) { reach = Math.max(reach, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]); high = Math.max(high, pos[i + 1]); }
@@ -131,7 +132,9 @@ class View {
       for (let k = 0; k < 9; k += 3) { nor[i + k] = x / l; nor[i + k + 1] = y / l; nor[i + k + 2] = z / l; }
     }
     if (soft) this.smooth(pos, nor, soft);
-    return { p: this.buffer(pos), n: this.buffer(nor), c: this.buffer(col), j: this.buffer(joints || new Uint8Array(pos.length / 3)), count: pos.length / 3, reach: Math.sqrt(reach), high };
+    const m = { p: this.buffer(pos), n: this.buffer(nor), c: this.buffer(col), j: this.buffer(joints || new Uint8Array(pos.length / 3)), count: pos.length / 3, reach: Math.sqrt(reach), high };
+    if (keep) m.data = { pos, nor, col };
+    return m;
   }
   smooth(pos, nor, { angle, blend }) {
     const limit = Math.cos(angle * Math.PI / 180), shared = new Map(), flat = nor.slice(), weight = new Float32Array(pos.length / 9);
@@ -150,7 +153,32 @@ class View {
       nor[i] = flat[i] * (1 - blend) + x / l * blend; nor[i + 1] = flat[i + 1] * (1 - blend) + y / l * blend; nor[i + 2] = flat[i + 2] * (1 - blend) + z / l * blend;
     }
   }
-  unpack(b64, colors) {
+  /* many still copies of kept meshes as one: items {mesh, x, z, yaw, scale, tint: [r, g, b]} */
+  bake(key, items) {
+    let size = 0, reach = 1, high = 0;
+    for (const it of items) { const m = this.meshes[it.mesh]; it.from = m; size += m.data.pos.length; }
+    const pos = new Float32Array(size), nor = new Float32Array(size), col = new Uint8Array(size);
+    let o = 0;
+    for (const it of items) {
+      const { pos: p, nor: n, col: q } = it.from.data, k = it.scale || 1, c = Math.cos(it.yaw), s = Math.sin(it.yaw), t = it.tint;
+      for (let i = 0; i < p.length; i += 3, o += 3) {
+        pos[o] = (p[i] * c + p[i + 2] * s) * k + it.x; pos[o + 1] = p[i + 1] * k; pos[o + 2] = (p[i + 2] * c - p[i] * s) * k + it.z;
+        nor[o] = n[i] * c + n[i + 2] * s; nor[o + 1] = n[i + 1]; nor[o + 2] = n[i + 2] * c - n[i] * s;
+        // autumn colours the leaves (the greener corners) and leaves the trunks alone
+        if (t && q[i + 1] > q[i] * .95 && q[i + 1] > q[i + 2] * 1.2) { const l = q[i + 1] * 1.25; col[o] = Math.min(255, l * t[0]); col[o + 1] = Math.min(255, l * t[1]); col[o + 2] = Math.min(255, l * t[2]); }
+        else { col[o] = q[i]; col[o + 1] = q[i + 1]; col[o + 2] = q[i + 2]; }
+        reach = Math.max(reach, pos[o] * pos[o] + pos[o + 1] * pos[o + 1] + pos[o + 2] * pos[o + 2]); high = Math.max(high, pos[o + 1]);
+      }
+    }
+    this.unbake(key);
+    this.meshes[key] = { p: this.buffer(pos), n: this.buffer(nor), c: this.buffer(col), j: this.buffer(new Uint8Array(size / 3)), count: size / 3, reach: Math.sqrt(reach), high, sways: true };
+  }
+  unbake(key) {
+    const old = this.meshes[key]; if (!old) return;
+    for (const k of ['p', 'n', 'c', 'j']) this.gl.deleteBuffer(old[k]);
+    delete this.meshes[key]; this.bound = null;
+  }
+  unpack(b64, colors, keep) {
     const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
     const tris = bytes.length / 23, joints = new Uint8Array(tris * 3), pos = new Float32Array(tris * 9), col = new Uint8Array(tris * 9);
     const dv = new DataView(bytes.buffer);
@@ -160,7 +188,7 @@ class View {
       joints.fill(bytes[t * 23 + 19], t * 3, t * 3 + 3);
       for (let v = 0; v < 3; v++) { const ao = bytes[t * 23 + 20 + v] / 255; for (let k = 0; k < 3; k++) col[t * 9 + v * 3 + k] = c[k] * ao; }
     }
-    return this.mesh(pos, col, joints, joints.some(j => j) ? { angle: 62, blend: .75 } : { angle: 38, blend: .6 });
+    return this.mesh(pos, col, joints, joints.some(j => j) ? { angle: 62, blend: .75 } : { angle: 38, blend: .6 }, keep);
   }
   flat(rgb, n, r) {
     const pos = [], col = [];

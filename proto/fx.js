@@ -196,10 +196,28 @@ function bolt(ctx, w, h, t) {
 }
 /* ---------- minimap ---------- */
 const mapBox = (w, h) => { const tall = h > w, s = Math.min(92, (tall ? w : h) * .23); return { x: w - s - 8, y: h - s - (tall ? 64 : 50), s }; };
+/* the land on the little map changes slowly, so it is painted to one side and reused */
+let charted = {};
+function chart(G, s) {
+  const now = performance.now();
+  if (charted.G === G && charted.s === s && now - charted.at < 2000) return charted.canvas;
+  const canvas = charted.canvas || document.createElement('canvas'), dpr = 2, k = s / (N * CELL), c = canvas.getContext('2d');
+  canvas.width = canvas.height = s * dpr; c.scale(dpr, dpr);
+  const at = (px, pz) => [(px + N) * k, (pz + N) * k];
+  c.strokeStyle = '#6d6a63';
+  for (const road of G.streets || []) { c.lineWidth = Math.max(1, road.w * k * 1.2); c.beginPath(); road.pts.forEach(([px, pz], i) => c[i ? 'lineTo' : 'moveTo'](...at(px, pz))); c.stroke(); }
+  for (const n of G.nodes) {
+    const [a, b] = at(n.x, n.z), r = n.type === 'nest' ? 6 : n.type === 'ruin' ? n.w * .9 : 1.6;
+    c.fillStyle = n.type === 'tree' ? '#3f6b2c' : n.type === 'water' ? '#2f86c9' : n.type === 'nest' ? '#e0533d' : n.type === 'ruin' ? '#a78b6a' : '#9a978e';
+    c.fillRect(a - r / 2, b - r / 2, r, r);
+  }
+  charted = { G, s, at: now, canvas };
+  return canvas;
+}
 function minimap(ctx, view, G, w, h) {
   const { x, y, s } = mapBox(w, h), k = s / (N * CELL), at = (px, pz) => [x + (px + N) * k, y + (pz + N) * k], dot = (e, c, r) => { const [a, b] = at(e.x, e.z); ctx.fillStyle = c; ctx.fillRect(a - r / 2, b - r / 2, r, r); };
   ctx.save(); ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, s, s, 8) : ctx.rect(x, y, s, s); ctx.clip(); ctx.fillStyle = 'rgba(19,27,23,.82)'; ctx.fillRect(x, y, s, s);
-  for (const n of G.nodes) dot(n, n.type === 'tree' ? '#3f6b2c' : n.type === 'water' ? '#2f86c9' : n.type === 'nest' ? '#e0533d' : n.type === 'ruin' ? '#a78b6a' : '#77756f', n.type === 'nest' ? 6 : n.type === 'ruin' ? 5 : 2);
+  ctx.drawImage(chart(G, s), x, y, s, s);
   for (const b of G.buildings) dot(b, DEFS[b.type].wall ? '#c9a063' : '#f1eee4', Math.max(2, b.w * 2.4));
   for (const u of G.units) if (!u.inside) dot(u, '#8fd047', 3);
   for (const z of G.zombies) dot(z, '#ff5a45', 3);

@@ -43,13 +43,32 @@ def pack(name, mesh, joints=None, ao=True):
 assets = {}
 for f in A+B+S+X+R+L:
     a = f(1 if f(0).name.startswith(('SM_Bush','SM_Fern')) else 0); a.ground(); assets[a.name] = a
-src = open(os.path.join(HERE,'app.js')).read()
+src = open(os.path.join(HERE,'app.js')).read() + open(os.path.join(HERE,'forest.js')).read()
 wanted = {n for n in assets if n in src} | {n for n in assets if n.startswith('SM_FarmPlot')}
 BEASTS = {}
 for n in sorted(wanted):
     if n in animals.ANIMALS:
         m, joints, rig = animals.build(n); pack(n, m, joints); BEASTS[n] = rig
     else: pack(n, assets[n].total())
+
+for n in sorted(wanted):   # lighter trees for the depth of the forest
+    if n.startswith('SM_Tree_') and 'Sapling' not in n:
+        f = next(f for f in A if f(0).name == n); a = f(1); a.ground(); pack('far_'+n, a.total())
+
+def tiny(name, full):
+    """A tree in a few dozen triangles, for the far view and for casting shadows."""
+    v = full.v.reshape(-1,3); H = v[:,1].max(); R = (v[:,0].max()-v[:,0].min())/2
+    wood = {IDX[n] for n in ('bark','bark_d','bark_l','white','black','wood','cut')}
+    green = [c for c in full.c if c not in wood]
+    m = beam([0,0,0],[0,H*.5,0],R*.14,'bark',R*.07,3)
+    if 'Dead' in name: return m + beam([0,H*.5,0],[0,H,0],R*.08,'bark',0,3)
+    leaf = NAMES[max(set(green), key=green.count)]
+    if 'Pine' in name or 'Spruce' in name:
+        return m + cyl(R*.95,H*.5,leaf,R*.2,n=6,y=H*.2) + cyl(R*.7,H*.45,leaf,0,n=6,y=H*.55)
+    y, rr, sq = (.8, R*.85, .55) if 'Scots' in name else (.62, R*.9, min(2.2, H*.36/(R*.9)))
+    return m + blob(rr,leaf,rng(name),0,H*y,0,sub=0,jit=.12,sq=sq)
+for n in sorted(wanted):
+    if n.startswith('SM_Tree_') and 'Sapling' not in n: pack('tiny_'+n, tiny(n, assets[n].total()))
 
 blades = next(a for a in (f(0) for f in R) if a.name == 'SM_WindmillBlades_A')
 pack('SM_WindmillBlades_A', blades.total())   # not grounded: it turns about its hub
@@ -97,7 +116,7 @@ page = open(os.path.join(HERE,'page.html')).read()
 js = 'window.MODELS=' + json.dumps({'colors':COLORS,'models':MODELS}, separators=(',',':')) + ';\n'
 js += 'window.CHARS=' + json.dumps(CHARS, separators=(',',':')) + ';\n'
 js += 'window.BEASTS=' + json.dumps(BEASTS, separators=(',',':')) + ';\n'
-for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','extra.js','physics.js','motion.js','view.js','fx.js','gfx.js','anim.js','app.js'):
+for f in ('sim.js','life.js','camp.js','mapgen.js','flock.js','extra.js','physics.js','motion.js','view.js','fx.js','gfx.js','anim.js','forest.js','app.js'):
     js_part = open(os.path.join(HERE,f)).read(); assert '</script' not in js_part
     js += js_part + '\n'
 open(os.path.join(HERE,'holdout.html'),'w').write(page + '<script>\n' + js + '</script>\n')

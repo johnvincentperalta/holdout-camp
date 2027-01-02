@@ -165,8 +165,8 @@ wrap('gatherTask', function (base, u, want) {
 });
 P.forage = function (type, count, amount) {
   for (let k = 0, tries = 0; k < count && tries < 200; tries++) {
-    const i = 6 + Math.floor(this.rand() * (N - 12)), j = 6 + Math.floor(this.rand() * (N - 12));
-    if (Math.hypot(i - 19.5, j - 19.5) > 5 && this.addNode(type, i, j, 1, 1, { amount, max: amount, soft: 1, age: 0 })) k++;
+    const i = N / 2 - 16 + Math.floor(this.rand() * 32), j = N / 2 - 16 + Math.floor(this.rand() * 32);
+    if (Math.hypot(i - (N - 1) / 2, j - (N - 1) / 2) > 5 && this.addNode(type, i, j, 1, 1, { amount, max: amount, soft: 1, age: 0 })) k++;
   }
 };
 
@@ -259,7 +259,7 @@ wrap('lifeDawn', function (base) {
 wrap('nightFalls', function (base) {
   base();
   if (this.cold() && this.rand() < .35) {
-    const side = Math.floor(this.rand() * 4), e = N - 1;
+    const side = Math.floor(this.rand() * 4), e = S.EDGE - .5;
     for (let k = 0; k < 3; k++) { const a = (this.rand() - .5) * 30 + k; const [x, z] = side === 0 ? [a, -e] : side === 1 ? [e, a] : side === 2 ? [a, e] : [-e, a]; this.addZombie('wolf', x, z); }
     this.say('Wolves are howling. A pack is hunting tonight.', 'bad');
   }

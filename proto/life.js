@@ -100,7 +100,7 @@ P.chore = function (u) {
   }
   return null;
 };
-P.inClaim = function (x, z) { const [i, j] = cellOf(x, z), r = this.claim(); return i >= 20 - r && j >= 20 - r && i < 20 + r && j < 20 + r; };
+P.inClaim = function (x, z) { const [i, j] = cellOf(x, z), r = this.claim(); const m = N / 2; return i >= m - r && j >= m - r && i < m + r && j < m + r; };
 P.childPlay = function (u) {
   const a = this.rand() * 6.283, r = 3 + this.rand() * 5, fire = this.buildings.find(b => b.type === 'campfire') || this.stores;
   return { type: 'patrol', target: this.cellTarget(fire.x + Math.cos(a) * r, fire.z + Math.sin(a) * r), timer: 2 + this.rand() * 4 };
@@ -232,9 +232,9 @@ P.lifeDawn = function () {
   const seeding = { Spring: .07, Summer: .04, Autumn: .02, Winter: 0 }[season];
   let total = trees.length;
   for (const n of trees) {
-    if (total >= 170 || n.sapling || this.rand() > seeding) continue;
+    if (total >= (this.forest || 170) || n.sapling || this.rand() > seeding) continue;
     const i = n.i + Math.floor(this.rand() * 5) - 2, j = n.j + Math.floor(this.rand() * 5) - 2;
-    if (Math.hypot(i - 19.5, j - 19.5) > 9 && this.roomForTree(i, j) && this.sapling(i, j)) total++;
+    if (Math.hypot(i - (N - 1) / 2, j - (N - 1) / 2) > 12 && this.roomForTree(i, j) && this.sapling(i, j)) total++;
   }
   if (season !== 'Winter' && total < 60) for (let k = 0; k < 4; k++) { const edge = this.rand() < .5 ? 1 : N - 2, along = Math.floor(this.rand() * N); if (this.rand() < .5) this.sapling(edge, along); else this.sapling(along, edge); }
   // wildlife: herds breed where enough survive, and only sometimes wander back in

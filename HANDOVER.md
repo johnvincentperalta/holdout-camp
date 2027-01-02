@@ -51,7 +51,8 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 | `proto/sim.js` | Core rules and data: buildings (`DEFS`), research (`TECH`), jobs, zombies, expeditions, pathfinding, save and load |
 | `proto/life.js` | Seasons, weather, fire, soil, wildlife, people (`docs/world.md`) |
 | `proto/camp.js` | First set of camp buildings and rules (`docs/realism.md`) |
-| `proto/mapgen.js`, `flock.js` | Map generation; zombie flocking |
+| `proto/mapgen.js`, `flock.js` | Map generation (roads, neighbourhoods, wrecks, river, forest); zombie flocking |
+| `proto/forest.js` | Draws standing trees merged into one mesh per 16 m square, plus roadside and border scenery |
 | `proto/extra.js` | Traits, events, orders, research, 20 buildings, 6 zombie kinds |
 | `proto/app.js`, `page.html` | Interface, placing, input, scene |
 | `proto/view.js`, `fx.js`, `gfx.js` | Renderer, weather and light, small effects |
@@ -64,8 +65,10 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 ## 6. How the pieces fit
 - `sim.js` defines `Game`; the other rule files each export `install(S)` and extend it by wrapping methods. Order matters: life, camp, mapgen, flock, extra.
 - Under Node the modules are `require`d at the end of `sim.js`. In the browser `proto/build.py` concatenates them.
-- The map is 40 x 40 tiles of 2 m. Positions and pathfinding use a fine grid of 0.5 m (160 x 160). Building `i, j` may be any quarter tile; `w, d` are in tiles. Trees, rocks and similar occupy 1 m.
-- Saves are version 4 (versions 2 and 3 still load), kept in the browser's local storage.
+- The map is 80 x 80 tiles of 2 m, camp in the middle (`H = N/2 - 20` is the old camp offset). Positions and pathfinding use a fine grid of 0.5 m (320 x 320). Building `i, j` may be any quarter tile; `w, d` are in tiles. Rocks and similar occupy 1 m; a tree blocks only a 0.5 m trunk so woods can be walked through. Cars are 2 x 1 tiles, houses 4 x 4.
+- Zombies still appear 39.5 m out (`EDGE` in `sim.js`), not at the map edge, so nights play at the same pace as on the small map.
+- Each tree node is one harvestable tree; `forest.js` adds a second, decorative one beside it in thick woods.
+- Saves are version 5, kept in the browser's local storage. Saves from the 40-tile map (2 to 4) are refused.
 - Characters: facing +Z, yaw is `atan2(dx, dz)`, one bone per vertex.
 - Packed models are 23 bytes a triangle, the last three being baked occlusion per corner (`occlusion` in `proto/build.py`). `view.js` rounds off soft edges at load.
 - Which clip plays is chosen in `clipFor` and `zombieClip` in `app.js`. A clip that covers ground also needs a `STRIDE` entry or its feet slide.
@@ -80,12 +83,15 @@ A push to `main` runs all of it (about 16 minutes), then the `publish` job force
 - A shader precision mismatch once blanked the whole world. Shadows must be drawn before the ground.
 - Panels update in place. Rebuilding their buttons makes taps get lost.
 - A person can be inside a building's footprint when it is finished; `goTo` lets them walk out.
+- Tree meshes come in three weights: as modelled, `far_` (LOD1) and `tiny_` (built in `build.py`, used far off and for every tree shadow). Without the tiny shadow meshes the forest doubled the frame time.
+- Anything drawn per tree or per node each frame now matters: there are about 2,300 trees.
 - Survivor traits come from the map seed and person id, not the random stream, so seeded runs stay repeatable.
 
 ## 8. Where it stands
 - Balance, 30 games of 15 days: a player who does nothing loses the camp in 73% of games (was 37%); a defending player in 3%. The camp-life features do not change the idle figure; the free-building update does. The cause within it is not known.
+- Those balance figures are from the 40-tile map and have not been re-established since the map grew.
 - Never tried by us on a real phone; frame rate on real hardware is unmeasured.
-- On the software GPU used for tests the looks pass costs about 10% more time per frame and about half a second more to load.
+- On the software GPU used for tests, the big forest map costs about 20% more time per frame than the small one at normal zoom, and about twice as much fully zoomed out.
 
 ## 9. Not done
 Sound, tutorial, balance tuning with real players, engine import (GLBs are not run through the Khronos validator or imported into Unity or Godot), native Android and iOS builds. Small items: the next-placement outline does not skip past a blocked spot; the browser test does not cover the upright layout.

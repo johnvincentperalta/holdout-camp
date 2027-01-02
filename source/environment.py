@@ -62,6 +62,60 @@ def _(r,l):
         m += leaf([0,y,0],a,.36,.19,c,30,20)
     return m
 
+# ---------- more of the forest ----------
+def birch(r, lod, H, autumn=False):
+    """A slim white trunk with dark bands under a loose, light crown."""
+    n = 6 if not lod else 4
+    m = beam([0,0,0],[.06,H*.55,0],.16,'white',.11,n) + beam([.06,H*.55,0],[-.02,H*.86,.03],.11,'white',.05,n)
+    if not lod:
+        for k in range(5): m += cyl(.155-.012*k,.05,'black',n=n,x=.012*k,y=H*(.08+.1*k))
+    a, b = ('hazard','yellow') if autumn else ('leaf_l','leaf')
+    for x,y,z,rr,c in [(0,.86,0,.22,a),(-.14,.68,.05,.17,b),(.15,.7,-.06,.18,a),(.02,.62,.15,.14,b),(-.04,.76,-.14,.15,b)]:
+        m += blob(rr*H*.72,c,r,x*H,y*H,z*H,sub=0,jit=.16,sq=1.25)
+    return m
+asset('SM_Tree_Birch_A','Trees/Birch',trunk(.16,2.6))(lambda r,l: birch(r,l,5.2))
+asset('SM_Tree_Birch_B','Trees/Birch',trunk(.15,2.0))(lambda r,l: birch(r,l,4.0,True))
+
+def scots(r, lod, H):
+    """A tall bare pine: the crown sits in flat shelves at the top."""
+    n = 6 if not lod else 4
+    m = beam([0,0,0],[.05,H*.72,0],.22,'bark',.13,n) + beam([.05,H*.72,0],[0,H*.94,0],.13,'bark_l',.04,n)
+    for y,rad,x,z,c in [(.62,1.25,.35,0,'pine_d'),(.73,1.15,-.3,.15,'spruce'),(.84,.95,.1,-.2,'pine_d'),(.93,.65,0,0,'spruce')]:
+        m += blob(rad*H/6,c,r,x,H*y,z,sub=0,jit=.14,sq=.48)
+    if not lod:
+        for y,a in [(.38,20),(.5,200)]:
+            an = math.radians(a); m += beam([0,H*y,0],[.55*math.cos(an),H*y+.12,.55*math.sin(an)],.05,'bark_d',0,3)
+    return m
+asset('SM_Tree_Scots_A','Trees/Pine',trunk(.22,3.4))(lambda r,l: scots(r,l,6.6))
+asset('SM_Tree_Scots_B','Trees/Pine',trunk(.19,2.8))(lambda r,l: scots(r,l,5.4))
+
+@asset('SM_Tree_Poplar_A','Trees/Poplar',trunk(.18,2.4))
+def _(r,l):
+    m = cyl(.18,1.4,'bark',.14,n=6 if not l else 4)
+    for y,rr,c in [(1.8,.72,'leaf_d'),(2.75,.82,'leaf'),(3.75,.7,'leaf_d'),(4.65,.52,'leaf'),(5.35,.3,'leaf_l')]:
+        m += blob(rr,c,r,0,y,0,sub=0,jit=.1,sq=1.3)
+    return m
+
+@asset('SM_Tree_Willow_A','Trees/Willow',trunk(.3,2.2))
+def _(r,l):
+    n = 7 if not l else 5
+    m = beam([0,0,0],[.1,1.8,0],.32,'bark_d',.2,n)
+    for p in [(-.8,2.9,0),(.9,2.8,.2),(0,2.9,-.8),(.1,2.8,.8)]: m += beam([.1,1.5,0],p,.13,'bark_d',.05,4)
+    m += blob(1.4,'moss',r,0,3.0,0,sub=0 if l else 1,jit=.1,sq=.62)
+    for i in range(9 if not l else 6):
+        a = i*6.283/(9 if not l else 6); d = 1.25
+        m += blob(.34,['leaf_l','moss','leaf'][i%3],r,d*math.cos(a),2.2+.25*(i%2),d*math.sin(a),sub=0,jit=.1,sq=2.2)
+    return m
+
+def maple(r, lod, s, a, b, c):
+    n = 6 if not lod else 4
+    m = beam([0,0,0],[0,1.5,0],.24,'bark',.15,n) + beam([0,1.1,0],[.7,2.4,.1],.1,'bark',.05,4) + beam([0,1.1,0],[-.65,2.35,-.2],.1,'bark',.05,4)
+    for x,y,z,rr,k in [(0,3.15,0,1.05,a),(-.85,2.6,-.1,.75,b),(.9,2.65,.15,.75,c),(.05,2.6,.8,.68,b),(0,2.7,-.8,.68,c),(.15,3.9,-.1,.6,a)]:
+        m += blob(rr,k,r,x,y,z,sub=0,jit=.14)
+    return m.scale(s)
+asset('SM_Tree_Maple_A','Trees/Maple',trunk(.24,1.8))(lambda r,l: maple(r,l,1.05,'orange','red','hazard'))
+asset('SM_Tree_Maple_B','Trees/Maple',trunk(.2,1.5))(lambda r,l: maple(r,l,.88,'leaf','leaf_d','leaf_l'))
+
 def dead(r, lod, H):
     n = 6 if not lod else 4
     m = beam([0,0,0],[.08,H*.45,0],.28,'bark',.2,n) + beam([.08,H*.45,0],[-.05,H*.75,.05],.2,'bark',.12,n) + beam([-.05,H*.75,.05],[.15,H,0],.12,'bark',0,n)

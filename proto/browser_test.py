@@ -28,7 +28,7 @@ with sync_playwright() as p:
     pg.tap('#bBuild'); pg.tap('[data-cat=Defence]'); pg.tap('[data-build=wall]')
     # a clear strip to draw on, whatever this map grew there
     ev('(()=>{const t=app.tool; game.nodes.filter(n=>Math.abs(n.i-t.i)<9&&Math.abs(n.j-t.j)<9).forEach(n=>game.remove(n))})()')
-    a = ev('app.view.project(...[app.tool.i*2-40+1, 0, app.tool.j*2-40+1])')
+    a = ev('app.view.project(...[app.tool.i*2-80+1, 0, app.tool.j*2-80+1])')
     n0 = count(); pg.mouse.move(a['x'], a['y']); pg.mouse.down(); pg.mouse.move(a['x']+150, a['y']+10, steps=12); pg.mouse.up()
     run = ev('app.tool.run && app.tool.run.length'); assert run and run > 2, ('no line drawn', run)
     shot('line'); pg.tap('#bPlace'); assert count() - n0 >= run - 2 and count() > n0 + 1, ('line not placed', count() - n0)
@@ -60,19 +60,19 @@ with sync_playwright() as p:
     ev('''(()=>{const g=game; for(const t in Sim.TECH) g.tech[t]=true; g.research=null;
       Object.assign(g.res,{wood:150,stone:150,metal:150,parts:40,fuel:40,water:60,food:100});
       const put=(t,i,j)=>{for(let r=0;r<8;r++)for(let y=j-r;y<=j+r;y++)for(let x=i-r;x<=i+r;x++){const b=g.add&&g.canPlace(t,x,y,0)&&g.add(t,x,y,0,true);if(b)return b}};
-      put('well',23,19);put('kitchen',23,21);put('workshop',16,20);put('lab',16,22);put('medbay',23,24);put('generator',16,19).tank=12;
-      put('watertower',25,21);put('sawmill',13,16);put('forge',16,24);put('radio',25,13);put('post',17,26);put('post',22,26);
-      for(let i=14;i<19;i++){g.add('barricade',i,30,0,true);g.add('wire',i+8,30,0,true)}
-      const site=(t,i,j,p)=>{const b=put(t,i,j); if(b){b.done=false;b.progress=p}}; site('cabin',24,25,8); site('tower',11,25,4);
-      put('turret',22,14);put('lamp',17,14);put('solar',13,19);put('greenhouse',13,22);put('cabin3',24,16);put('warehouse',12,12);put('tower2',18,25);
-      for(let i=11;i<29;i++){if(i!==19&&i!==20)put('wall',i,28);put('stonewall',i,11)} put('gate',19,28);
+      put('well',43,39);put('kitchen',43,41);put('workshop',36,40);put('lab',36,42);put('medbay',43,44);put('generator',36,39).tank=12;
+      put('watertower',45,41);put('sawmill',33,36);put('forge',36,44);put('radio',45,33);put('post',37,46);put('post',42,46);
+      for(let i=34;i<39;i++){g.add('barricade',i,50,0,true);g.add('wire',i+8,50,0,true)}
+      const site=(t,i,j,p)=>{const b=put(t,i,j); if(b){b.done=false;b.progress=p}}; site('cabin',44,45,8); site('tower',31,45,4);
+      put('turret',42,34);put('lamp',37,34);put('solar',33,39);put('greenhouse',33,42);put('cabin3',44,36);put('warehouse',32,32);put('tower2',38,45);
+        for(let i=31;i<49;i++){if(i!==39&&i!==40&&g.canPlace('wall',i,48,0))g.add('wall',i,48,0,true); if(g.canPlace('stonewall',i,31,0))g.add('stonewall',i,31,0,true)} put('gate',39,48);
       })()''')
     ev('app.step(20)'); ev('app.view.cam.zoom=19'); shot('camp')
     pg.tap('#bStats'); shot('stats'); pg.tap('#bStats')
     # camp buildings, animals, orders and visitors
     ev('''(()=>{const g=game; const put=(t,i,j)=>{for(let r=0;r<10;r++)for(let y=j-r;y<=j+r;y++)for(let x=i-r;x<=i+r;x++){if(g.canPlace(t,x,y,0))return g.add(t,x,y,0,true)}};
-      ['rainbarrel','composter','smokehouse','cellar','coop','goatpen','beehive','herbs','outhouse','washstand','bench','school','flag','stall','woodshed','memorial','bell','scarecrow','kennel','dummy','lantern','windmill'].forEach((t,n)=>put(t,13+(n%8)*2,14+Math.floor(n/8)*3));
-      g.add('trench',12,31,0,true); g.addZombie('wolf',-6,16); g.addZombie('screamer',-3,16); g.stranger={job:'medic',skill:90,sick:false}; g.crows.push({at:g.has('farm').id,x:g.has('farm').x,z:g.has('farm').z,t:14});})()''')
+      ['rainbarrel','composter','smokehouse','cellar','coop','goatpen','beehive','herbs','outhouse','washstand','bench','school','flag','stall','woodshed','memorial','bell','scarecrow','kennel','dummy','lantern','windmill'].forEach((t,n)=>put(t,33+(n%8)*2,34+Math.floor(n/8)*3));
+      g.add('trench',32,51,0,true); g.addZombie('wolf',-6,16); g.addZombie('screamer',-3,16); g.stranger={job:'medic',skill:90,sick:false}; g.crows.push({at:g.has('farm').id,x:g.has('farm').x,z:g.has('farm').z,t:14});})()''')
     ev('app.step(1)'); ev('app.view.cam.zoom=15'); shot('farmyard')
     pg.tap('#bBuild'); pg.tap('[data-cat="Food & water"]'); shot('food_menu'); pg.tap('#bBuild')
     pg.tap('#bOrders'); pg.tap('[data-act=cover]'); assert ev('game.cover'), 'take cover'; shot('orders'); pg.tap('[data-act=cover]'); pg.tap('#bOrders')
@@ -84,7 +84,7 @@ with sync_playwright() as p:
     ev('__u.forEach(([u,x])=>u.x=x)'); pg.tap('[data-speed="1"]')
     assert 'Tent' in pg.inner_text('#info'), pg.inner_text('#info')
     pg.tap('#info [data-act=move]'); spot = ev('__t.i + "," + __t.j')
-    ev('(()=>{for(let j=12;j<28;j++)for(let i=12;i<28;i++)if((i!==__t.i||j!==__t.j)&&game.canPlace("tent",i,j,0,__t)){app.tool.i=i;app.tool.j=j;return}})()'); pg.tap('#bPlace')
+    ev('(()=>{for(let j=32;j<48;j++)for(let i=32;i<48;i++)if((i!==__t.i||j!==__t.j)&&game.canPlace("tent",i,j,0,__t)){app.tool.i=i;app.tool.j=j;return}})()'); pg.tap('#bPlace')
     assert ev('__t.i + "," + __t.j') != spot, 'not moved'
 
     # order an attack on a nest by tapping it
@@ -153,7 +153,7 @@ with sync_playwright() as p:
     # the ten small effects, each given its moment
     got = ev('''(()=>{const g=game, G=window.GFX, v=app.view, u=g.units[0], keep=[g.weather,g.night,g.season];
       g.units.forEach(o=>o.inside=false); v.cam.x=u.x; v.cam.z=u.z; v.cam.zoom=20;
-      const put=t=>{for(let j=14;j<28;j+=.5)for(let i=14;i<28;i+=.5)if(g.canPlace(t,i,j,0))return g.add(t,i,j,0,true)};
+      const put=t=>{for(let j=34;j<48;j+=.5)for(let i=34;i<48;i+=.5)if(g.canPlace(t,i,j,0))return g.add(t,i,j,0,true)};
       const f=g.buildings.find(b=>b.type==='forge'&&b.done)||put('forge'); g.buildings.find(b=>b.type==='kitchen'&&b.done)||put('kitchen'); g.buildings.find(b=>b.type==='campfire'&&b.done)||put('campfire');
       const tick=()=>G.update(g,v,2,1); v.cam.x=f.x; v.cam.z=f.z; v.cam.zoom=40;
       g.season=()=>'Summer'; g.night=false; g.weather='clear'; u.x=f.x+1; u.z=f.z; u.anim='work'; tick(); u.x+=.3; u.hp=90; tick(); u.hp=60; u.hunger=u.thirst=90; u.sick=0; u.bleed=0; tick();
@@ -163,7 +163,7 @@ with sync_playwright() as p:
       g.weather=keep[0]; g.night=keep[1]; delete g.season; g.zombies=[]; u.hp=100; return G.counts})()''')
     missing = [k for k, n in got.items() if not n]; assert len(got) == 10 and not missing, ('effects never seen', missing)
     # every new building draws
-    ev("['orchard','mushlogs','hutch','dryrack','cistern','sandfilter','granary','toolshed','stonecutter','cartshed','sewing','bathhouse','library','shrine','stage','playyard','beacon','armory','beartrap','tarpit'].forEach((t,k)=>{for(let j=12;j<28;j+=.5)for(let i=12;i<28;i+=.5)if(game.canPlace(t,i,j,0)){game.add(t,i,j,0,true);return}})"); ev('app.view.cam.x=0; app.view.cam.z=0; app.view.cam.zoom=18'); shot('new_buildings')
+    ev("['orchard','mushlogs','hutch','dryrack','cistern','sandfilter','granary','toolshed','stonecutter','cartshed','sewing','bathhouse','library','shrine','stage','playyard','beacon','armory','beartrap','tarpit'].forEach((t,k)=>{for(let j=32;j<48;j+=.5)for(let i=32;i<48;i+=.5)if(game.canPlace(t,i,j,0)){game.add(t,i,j,0,true);return}})"); ev('app.view.cam.x=0; app.view.cam.z=0; app.view.cam.zoom=18'); shot('new_buildings')
 
     # save, reload, continue
     assert ev('app.save()'), 'save failed'

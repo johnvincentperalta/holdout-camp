@@ -17,17 +17,6 @@ const ROT = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 const cap1 = t => t[0].toUpperCase() + t.slice(1);
 
 /* ---------- decoration outside the map ---------- */
-const decor = [];
-(function () {
-  let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const trees = ['SM_Tree_Pine_A', 'SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_A', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_A'];
-  while (decor.length < 220) { const x = (r() - .5) * 124, z = (r() - .5) * 124; if (Math.max(Math.abs(x), Math.abs(z)) < N + 1.5) continue; decor.push([trees[Math.floor(r() * trees.length)], x, z, r() * 6.3]); }
-  const small = ['SM_Grass_C', 'SM_Grass_B', 'SM_Flowers_White_A', 'SM_Flowers_Yellow_A', 'SM_Fern_B', 'SM_Rock_Small_A'];
-  for (const [name, n] of [['SM_FallenLog_A', 14], ['SM_Bones_A', 9], ['SM_BrokenFence_A', 10], ['SM_RoadSign_A', 4]])
-    for (let i = 0; i < n; i++) { let x, z; do { x = (r() - .5) * 90; z = (r() - .5) * 90; } while (Math.max(Math.abs(x), Math.abs(z)) < N + .8); decor.push([name, x, z, r() * 6.3]); }
-  for (let p = -48; p <= 48; p += 12) decor.push(['SM_PowerPole_A', p, -N - 2.5, 0]);
-  for (let i = 0; i < 170; i++) decor.push([small[i % small.length], (r() - .5) * 78, (r() - .5) * 78, r() * 6.3]);
-})();
 
 /* ---------- buildings and nature ---------- */
 const MODEL = { tent: 'SM_Shelter_Tent_A', cabin: 'SM_Cabin_L1', cabin2: 'SM_Cabin_L2', cabin3: 'SM_Cabin_L3', warehouse: 'SM_Warehouse_A', spikes: 'SM_Spikes_Barricade_B', campfire: 'SM_Campfire_Lit_A',
@@ -46,7 +35,8 @@ const PROPS = { kitchen: [['SM_SpitRoast_A', 0, 1.25, .8]], sawmill: [['SM_Plank
 /* long, thin pieces that turn to follow the line they are part of */
 const LINES = { barricade: 1, wire: 1, trench: 1 };
 const WALLS = { wall: 'SM_Wall_Wood_Palisade_A', stonewall: 'SM_Wall_Concrete_A', metalwall: 'SM_Wall_Metal_Corrugated_A' };
-const RUINS = { house: 'SM_Ruin_House_A', factory: 'SM_Ruin_Factory_A', bunker: 'SM_Ruin_Bunker_A' };
+const CARS = ['SM_CarWreck_A', 'SM_CarWreck_B', 'SM_CarWreck_C'], HOUSES = ['SM_House_A', 'SM_House_B', 'SM_House_C', 'SM_House_D'];
+const RUINS = { factory: 'SM_Ruin_Factory_A', bunker: 'SM_Ruin_Bunker_A' };
 const beside = (b, dx, dz) => G.at(b.x + dx * CELL * .9, b.z + dz * CELL * .9);
 function wallPieces(type, b) {
   const wallAt = (dx, dz) => { const e = beside(b, dx, dz); return !!e && e.kind === 'building' && DEFS[e.type].wall; };
@@ -150,14 +140,14 @@ function drawSite(b) {
 }
 function drawNode(n) {
   if (n.type === 'tree') {
-    const kind = ['SM_Tree_Pine_B', 'SM_Tree_Pine_C', 'SM_Tree_Spruce_B', 'SM_Tree_Oak_B'][n.variant];
+    // standing trees are drawn by the forest, a square at a time
     if (n.stump) view.draw('SM_Stump_A', n.x, 0, n.z, n.yaw);
-    else view.draw(kind, n.x, 0, n.z, n.yaw, { scale: n.sapling ? .2 + (3 - n.sapling) * .18 : .9, tint: G.weather === 'snow' ? [.92, .95, 1, .28] : G.season() === 'Autumn' && n.variant === 3 ? [.86, .45, .1, .5] : undefined });
+    else if (!window.Forest.standing(n)) view.draw(window.Forest.kind(n.i, n.j, n.id), n.x, 0, n.z, n.yaw, { scale: .2 + (3 - (n.sapling || 0)) * .18 });
   }
   else if (n.type === 'rock') view.draw(n.amount > 0 ? (n.variant % 2 ? 'SM_Rock_Cluster_A' : 'SM_Rock_Medium_B') : 'SM_Rock_GravelPile_A', n.x, 0, n.z, n.yaw, { scale: .85 });
   else if (n.type === 'berry') view.draw(n.amount > 0 ? 'SM_Bush_BerryRed_A' : 'SM_Bush_B', n.x, 0, n.z, n.yaw);
-  else if (n.type === 'scrap') view.draw(n.amount > 0 ? 'SM_CarWreck_A' : 'SM_Tyre_A', n.x, 0, n.z, n.yaw, { scale: .9 });
-  else if (n.type === 'ruin') view.draw(RUINS[n.ruin], n.x, 0, n.z, 0);
+  else if (n.type === 'scrap') view.draw(n.amount > 0 ? CARS[n.model || 0] : 'SM_Tyre_A', n.x, 0, n.z, n.yaw, { scale: n.w * n.d > 1 ? 1 : .45 });
+  else if (n.type === 'ruin') view.draw(n.ruin === 'house' ? HOUSES[n.model || 0] : RUINS[n.ruin], n.x, 0, n.z, n.yaw || 0, { scale: n.ruin === 'house' ? 1 : n.w > 3 ? 1.35 : 1.1 });
   else if (n.type === 'nest') view.draw('SM_ZombieNest_A', n.x, 0, n.z, n.yaw, { scale: 1.3 + Math.sin(clock * 2 + n.id) * .04 });
   else if (n.type === 'mushroom') view.draw('SM_Mushrooms_A', n.x, 0, n.z, n.id, { scale: 1.4 });
   else if (n.type === 'herb') view.draw('SM_Flowers_White_A', n.x, 0, n.z, n.id, { scale: 1.3 });
@@ -363,13 +353,14 @@ function render() {
   const light = window.FX.light(G, nt), jolt = window.FX.offset(clock);
   view.cam.x += jolt[0]; view.cam.z += jolt[1];
   view.begin(nt, light, window.FX.lamps(G, view.cam), clock);
+  window.Forest.prepare(view, G);
   if (shadowsOn) view.shadows(light, scene, clock);   // before anything is painted, so the ground catches them too
   const [out, field] = GROUND[G.weather === 'snow' ? 'Snow' : G.weather === 'drought' ? 'Dry' : G.season()];
-  view.draw('pad', 0, -.02, 0, 0, { scale: 180, tint: [...out, 1] });
+  view.draw('pad', 0, -.02, 0, 0, { scale: 520, tint: [...out, 1] });
   view.draw(land(field), 0, 0, 0);
   view.blend(true);
   const shadow = (x, z, r) => view.draw('disc', x, .02, z, 0, { scale: r, alpha: shadowsOn ? .08 : .24 });
-  for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
+  if (!shadowsOn) for (const n of G.nodes) if (n.type === 'tree' && n.amount > 0) shadow(n.x + .5, n.z + .4, 1.3);
   for (const u of G.units) if (!u.tower && !u.inside) shadow(u.x, u.z, .42);
   if (nt > .3) for (const b of G.buildings) if (b.done && G.occupied(b)) view.draw('disc', b.x, .03, b.z, 0, { scale: Math.max(b.w, b.d) * 1.45, alpha: .3, tint: [1, .78, .3, 1] });
   for (const z of G.zombies) shadow(z.x, z.z, z.type === 'heavy' ? .62 : .42);
@@ -413,7 +404,7 @@ function render() {
 function route(u) {
   let x = u.x, z = u.z;
   for (const c of (u.path || []).slice(0, 40)) {
-    const p = center(c % N, (c / N) | 0), n = Math.ceil(Math.hypot(p.x - x, p.z - z) / .8);
+    const p = fineAt(c), n = Math.ceil(Math.hypot(p.x - x, p.z - z) / .8);
     for (let k = 1; k <= n; k++) view.draw('disc', x + (p.x - x) * k / n, .06, z + (p.z - z) * k / n, 0, { scale: .16, alpha: .9, tint: [.95, .72, .1, 1] });
     x = p.x; z = p.z;
   }
@@ -421,7 +412,7 @@ function route(u) {
 /* everything that stands on the ground; drawn once as shadows and once for real */
 function scene() {
   window.FX.debris(view);
-  for (const [m, x, z, yaw] of decor) view.draw(m, x, 0, z, yaw);
+  window.Forest.draw(view);
   for (const n of G.nodes) drawNode(n);
   for (const b of G.buildings) {
     if (b.done) drawBuilding(b.type, b, { tint: b.hp < DEFS[b.type].hp * .5 || b.broken ? [.35, .1, .05, .35] : undefined, glow: b.type === 'campfire' || b.type === 'lantern' || b.type === 'lamp' && G.power.on });
@@ -454,12 +445,11 @@ function land(field) {
   const key = G.mapSeed + ':' + field.join() + ':' + (G.road || []).length + ':' + trailKey + ':' + G.weather;
   if (key === landKey) return 'land';
   landKey = key;
-  const noise = window.Sim.noise(G.mapSeed || 1), span = N / 2 + 7, pos = [], col = [];
+  const noise = window.Sim.noise(G.mapSeed || 1), pos = [], col = [];
   const jit = (i, j) => [(noise(i + 300, j, 1.7) - .5) * .9, (noise(i, j + 300, 1.7) - .5) * .9];
   const corner = (i, j) => { const [a, b] = i % 2 || j % 2 ? jit(i, j) : [0, 0]; return [(i + a) * CELL - N, -.008, (j + b) * CELL - N]; };
   // how worn the earth is at each corner: old roads, and where people actually walk
   const worn = new Map(), wear = (i, j, v) => { const k = j * 1000 + i; worn.set(k, Math.min(1, (worn.get(k) || 0) + v)); };
-  for (const c of G.road || []) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wear(c % N + a, ((c / N) | 0) + b, .3);
   for (const c in G.paths) if (G.paths[c] > 1) { const p = fineAt(+c), x = (p.x + N) / CELL, y = (p.z + N) / CELL, i = Math.floor(x), j = Math.floor(y), v = Math.min(8, G.paths[c]) * .022;
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) wear(i + a, j + b, v * (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j)); }
   const earth = G.weather === 'snow' ? [.72, .72, .74] : [.6, .48, .29];
@@ -472,14 +462,36 @@ function land(field) {
     const w = Math.min(.85, worn.get(key) || 0), t = .85 + noise(i + 9, j, 1.3) * .3;
     c = c.map((v, k) => Math.min(255, (v + (earth[k] * t - v) * w) * 255)); tones.set(key, c); return c;
   };
-  for (let j = -7; j < N + 7; j++) for (let i = -7; i < N + 7; i++) {
+  for (let j = -16; j < N + 16; j++) for (let i = -16; i < N + 16; i++) {
     for (const [half, tri] of [[0, [[i, j], [i, j + 1], [i + 1, j + 1]]], [1, [[i, j], [i + 1, j + 1], [i + 1, j]]]]) {
       const shade = .975 + noise(i + half * .5 + 90, j + 30, .9) * .05;
       for (const [a, b] of tri) { pos.push(...corner(a, b)); col.push(...tone(a, b).map(v => Math.min(255, v * shade))); }
     }
   }
+  tarmac(pos, col);
   view.terrain(new Float32Array(pos), new Uint8Array(col));
   return 'land';
+}
+/* roads: a gravel verge, asphalt on it, and a broken centre line down the two through roads */
+function tarmac(pos, col) {
+  const snow = G.weather === 'snow';
+  const strip = (pts, half, y, rgb, dash) => {
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, az] = pts[k - 1], [bx, bz] = pts[k], len = Math.hypot(bx - ax, bz - az); if (!len) continue;
+      const ox = -(bz - az) / len * half, oz = (bx - ax) / len * half;
+      const pieces = dash ? Math.max(1, Math.floor(len / 3)) : Math.max(1, Math.ceil(len / 4));
+      for (let p = 0; p < pieces; p++) {
+        const t0 = p / pieces, t1 = dash ? t0 + Math.min(1.4 / len, 1 / pieces) : (p + 1) / pieces;
+        const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+        const a = [x0 + ox, y, z0 + oz], b = [x0 - ox, y, z0 - oz], c = [x1 - ox, y, z1 - oz], d = [x1 + ox, y, z1 + oz];
+        const shade = dash ? 1 : .94 + ((k * 7 + p * 3) % 5) * .025;
+        for (const v of [a, c, b, a, d, c]) { pos.push(...v); col.push(...rgb.map(q => Math.min(255, q * shade * 255))); }
+      }
+    }
+  };
+  for (const s of G.streets || []) strip(s.pts, s.w / 2 + .6, -.002, snow ? [.66, .66, .68] : [.52, .45, .33]);
+  (G.streets || []).forEach((s, i) => strip(s.pts, s.w / 2, .003 + i * .0004, snow ? [.5, .51, .54] : [.3, .3, .31]));
+  for (const s of (G.streets || []).slice(0, 2)) strip(s.pts, .09, .009, [.9, .82, .5], true);
 }
 function sky(w, h) {
   const t = speed ? clock : 0;
